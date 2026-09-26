@@ -12,6 +12,9 @@
 - `decisions/001-khazlai-ctl-boundary.md` -- accepted project
   boundary: portable installer+updater, manifest-driven, pinned
   builds, Podman-first, Fedora-first, no `latest` promotion
+- `decisions/002-readonly-pinned-build-plan.md` -- `khazlai plan`
+  strict profile validator emitting argv-only, always
+  unverified, never executes
 
 ## Not in this repo
 

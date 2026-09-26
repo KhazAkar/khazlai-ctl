@@ -11,6 +11,11 @@
 - **YAGNI**: MVP is `doctor`/`plan` plus one pinned stock HIP
   build on Fedora. Ubuntu, Docker, and additional backends land
   only after validation.
+- **Toolchain rule**: all pre-v1 work is Python managed
+  exclusively by `uv` (`uv sync --locked`, `uv run --locked
+  ...`); never pip, unmanaged venvs or PYTHONPATH invocations in
+  docs. A Rust/Go implementation is an optional v1-or-later
+  decision, not scheduled now.
 - **Host honesty**: a platform is "supported" only after the
   gate checks have passed on that hardware class; baselines are
   measured, not assumed.

@@ -1,7 +1,8 @@
 # 001 - khazlai-ctl boundary
 
-Status: accepted. Source of truth: fleet ADR 022
-(`local-llm-setup/lode/decisions/022-khazlai-ctl-boundary.md`).
+Status: accepted. Provenance: [fleet ADR
+022](https://gitlab.com/r3xxar/fw16-ai-inference/-/blob/main/lode/decisions/022-khazlai-ctl-boundary.md)
+(private origin; this ADR is self-contained).
 
 ## Context
 

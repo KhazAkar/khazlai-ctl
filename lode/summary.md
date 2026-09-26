@@ -10,8 +10,10 @@ hosts.
 - `doctor` implemented (`src/khazlai_ctl/doctor.py`, `cli.py`):
   read-only host fact collection with fixed JSON schema; unit
   tests cover structure, missing tools and os-release failure.
-- `plan`, staging, promotion and the updater are NOT
-  implemented.
+- `plan` implemented (`src/khazlai_ctl/plan.py`): strict profile
+  validation plus argv-only configure/build commands; read-only,
+  always `unverified`, never promotes.
+- Staging, promotion and the updater are NOT implemented.
 
 ## Invariants
 
