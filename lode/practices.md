@@ -16,12 +16,10 @@
   ...`); never pip, unmanaged venvs or PYTHONPATH invocations in
   docs. A Rust/Go implementation is an optional v1-or-later
   decision, not scheduled now.
-- **Dev tools**: run via pinned `uvx ruff@0.16.9` and
-  `uvx ty@0.0.84` (`check`/`format`/`check src tests`). They are
-  uvx tool environments, not project dev dependencies in
-  `uv.lock` -- offline resolution metadata is unavailable
-  locally, so `--offline` runs require the wheels to already be
-  cached on this machine.
+- **Dev tools**: `ruff==0.16.9` and `ty==0.0.84` are locked
+  project dev dependencies; gates run via `uv run --locked
+  ruff ...`, `uv run --locked ty ...` and
+  `uv run --locked python -m unittest ...`.
 - **Host honesty**: a platform is "supported" only after the
   gate checks have passed on that hardware class; baselines are
   measured, not assumed.

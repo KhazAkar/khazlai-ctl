@@ -13,3 +13,9 @@ khazlai = "khazlai_ctl.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[dependency-groups]
+dev = [
+    "ruff==0.16.9",
+    "ty==0.0.84",
+]

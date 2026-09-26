@@ -39,17 +39,15 @@ Offline flags (`--offline`) apply only when artifacts are
 already cached; the lockfile (`uv.lock`) is committed truth for
 the dev environment.
 
-Lint/type/test gates run through pinned uvx tools (wheels cached
-locally; `--offline` optional only on a cached machine). These
-are tool environments, not project dev dependencies in
-`uv.lock` (offline registry resolution is unavailable):
+Lint/type/test gates run through the locked dev dependencies
+(`ruff==0.16.9`, `ty==0.0.84` in `uv.lock`):
 
 ```sh
-uvx ruff@0.16.9 check --fix src tests
-uvx ruff@0.16.9 format src tests
-uvx ruff@0.16.9 check src tests
-uvx ruff@0.16.9 format --check src tests
-uvx ty@0.0.84 check src tests
+uv run --locked ruff check --fix src tests
+uv run --locked ruff format src tests
+uv run --locked ruff check src tests
+uv run --locked ruff format --check src tests
+uv run --locked ty check src tests
 uv run --locked python -m unittest discover -s tests -v
 ```
 
