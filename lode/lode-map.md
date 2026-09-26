@@ -1,0 +1,19 @@
+# khazlai-ctl lode map
+
+## Docs
+
+- `summary.md` -- what the tool is and its invariants
+- `terminology.md` -- doctor/plan/stage/promote/rollback, manifest,
+  pinned build, canary, Quadlet
+- `practices.md` -- AMDD/TDD, safety and pinning rules
+
+## Decisions
+
+- `decisions/001-khazlai-ctl-boundary.md` -- accepted project
+  boundary: portable installer+updater, manifest-driven, pinned
+  builds, Podman-first, Fedora-first, no `latest` promotion
+
+## Not in this repo
+
+- Machine profiles, credentials, model weights, or any copied
+  fleet paths/data.

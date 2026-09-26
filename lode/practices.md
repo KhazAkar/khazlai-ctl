@@ -1,0 +1,18 @@
+# khazlai-ctl practices
+
+- **AMDD/TDD**: write the design decision (ADR) and the failing
+  test before the feature. A capability is supported only when a
+  test exercises it on real hardware or a faithful fixture.
+- **Safety first**: `doctor`/`plan` never mutate; mutations
+  always go through stage / verify / promote / rollback. Privileged
+  actions require explicit opt-in and are never unattended.
+- **Pinned everything**: releases and nightlies are addressed by
+  commit + SHA-256; no floating channels, no `latest`.
+- **YAGNI**: MVP is `doctor`/`plan` plus one pinned stock HIP
+  build on Fedora. Ubuntu, Docker, and additional backends land
+  only after validation.
+- **Host honesty**: a platform is "supported" only after the
+  gate checks have passed on that hardware class; baselines are
+  measured, not assumed.
+- Keep docs ASCII-only and under 250 lines; update `lode-map.md`
+  whenever a decision is added.
