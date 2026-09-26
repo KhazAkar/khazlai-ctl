@@ -11,7 +11,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from khazlai_ctl import cli, plan
 
-
 COMMIT = "7fe450e19305b828c199d602c23a8337aaa1f03b"
 SOURCE = "https://github.com/ggml-org/llama.cpp"
 
@@ -40,33 +39,50 @@ def fixture(channel="release"):
 class PlanTests(unittest.TestCase):
     def test_release_plan_is_argv_not_a_shell_command(self):
         result = plan.build_plan(fixture(), "/scratch/src", "/scratch/build")
-        self.assertEqual(result, {
-            "schema_version": 1,
-            "operation": "configure_and_build",
-            "channel": "release",
-            "source": fixture()["source"],
-            "preconditions": [
-                "source checkout must be clean and at the pinned commit",
-                "toolchain, GPU compatibility, and output hashes are not verified",
-            ],
-            "commands": [
-                {"cwd": "/scratch/src", "argv": [
-                    "cmake", "-S", "/scratch/src", "-B", "/scratch/build",
-                    "-DGGML_HIP=ON",
-                    "-DGGML_HIP_NO_VMM=ON",
-                    "-DGGML_VULKAN=OFF",
-                    "-DGPU_TARGETS=gfx1102;gfx1103",
-                    "-DLLAMA_BUILD_SERVER=ON",
-                ]},
-                {"cwd": "/scratch/src", "argv": [
-                    "cmake", "--build", "/scratch/build", "--target",
-                    "llama-server", "llama-bench",
-                ]},
-            ],
-            "reference_build": None,
-            "status": "unverified",
-            "promotes": False,
-        })
+        self.assertEqual(
+            result,
+            {
+                "schema_version": 1,
+                "operation": "configure_and_build",
+                "channel": "release",
+                "source": fixture()["source"],
+                "preconditions": [
+                    "source checkout must be clean and at the pinned commit",
+                    "toolchain, GPU compatibility, and output hashes are not verified",
+                ],
+                "commands": [
+                    {
+                        "cwd": "/scratch/src",
+                        "argv": [
+                            "cmake",
+                            "-S",
+                            "/scratch/src",
+                            "-B",
+                            "/scratch/build",
+                            "-DGGML_HIP=ON",
+                            "-DGGML_HIP_NO_VMM=ON",
+                            "-DGGML_VULKAN=OFF",
+                            "-DGPU_TARGETS=gfx1102;gfx1103",
+                            "-DLLAMA_BUILD_SERVER=ON",
+                        ],
+                    },
+                    {
+                        "cwd": "/scratch/src",
+                        "argv": [
+                            "cmake",
+                            "--build",
+                            "/scratch/build",
+                            "--target",
+                            "llama-server",
+                            "llama-bench",
+                        ],
+                    },
+                ],
+                "reference_build": None,
+                "status": "unverified",
+                "promotes": False,
+            },
+        )
 
     def test_nightly_requires_pinned_commit_and_no_tag(self):
         result = plan.build_plan(fixture("nightly"), "/a", "/b")
@@ -137,9 +153,18 @@ class PlanTests(unittest.TestCase):
             profile.write_text(json.dumps(fixture()))
             out = io.StringIO()
             with mock.patch("subprocess.run") as spawn, redirect_stdout(out):
-                rc = cli.main(["plan", "--profile", str(profile),
-                               "--source-dir", "/a", "--build-dir", "/b",
-                               "--json"])
+                rc = cli.main(
+                    [
+                        "plan",
+                        "--profile",
+                        str(profile),
+                        "--source-dir",
+                        "/a",
+                        "--build-dir",
+                        "/b",
+                        "--json",
+                    ]
+                )
             spawn.assert_not_called()
             self.assertEqual(rc, 0)
             self.assertEqual(json.loads(out.getvalue())["status"], "unverified")
@@ -150,24 +175,46 @@ class PlanTests(unittest.TestCase):
             profile.write_text(json.dumps(fixture()))
             out = io.StringIO()
             with redirect_stdout(out):
-                rc = cli.main(["plan", "--profile", str(profile),
-                               "--source-dir", "/a", "--build-dir", "/b"])
+                rc = cli.main(
+                    [
+                        "plan",
+                        "--profile",
+                        str(profile),
+                        "--source-dir",
+                        "/a",
+                        "--build-dir",
+                        "/b",
+                    ]
+                )
             self.assertEqual(rc, 0)
             self.assertIn('["cmake", "-S", "/a", "-B", "/b"', out.getvalue())
-            self.assertIn('"-DGPU_TARGETS=gfx1102;gfx1103"',
-                          out.getvalue())
+            self.assertIn('"-DGPU_TARGETS=gfx1102;gfx1103"', out.getvalue())
             self.assertIn("commands are not executed", out.getvalue())
 
     def test_cli_malformed_profile_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
             profile = Path(tmp) / "profile.json"
-            profile.write_text('{"schema_version": 1, "kind": "bad"}')
-            err = io.StringIO()
-            with redirect_stderr(err):
-                rc = cli.main(["plan", "--profile", str(profile),
-                               "--source-dir", "/a", "--build-dir", "/b"])
-            self.assertNotEqual(rc, 0)
-            self.assertIn("invalid", err.getvalue().lower())
+            for payload in (
+                {"schema_version": 1, "kind": "bad"},
+                {**fixture(), "cmake": []},
+            ):
+                with self.subTest(payload=payload):
+                    profile.write_text(json.dumps(payload))
+                    err = io.StringIO()
+                    with redirect_stderr(err):
+                        rc = cli.main(
+                            [
+                                "plan",
+                                "--profile",
+                                str(profile),
+                                "--source-dir",
+                                "/a",
+                                "--build-dir",
+                                "/b",
+                            ]
+                        )
+                    self.assertNotEqual(rc, 0)
+                    self.assertIn("invalid", err.getvalue().lower())
 
 
 if __name__ == "__main__":

@@ -21,19 +21,17 @@ class BuildReportTests(unittest.TestCase):
         self.assertEqual(report["kernel"], "6.9.0")
         self.assertEqual(
             list(report["executables"]),
-            ["hipcc", "rocminfo", "cmake", "ninja", "podman", "docker",
-             "systemctl"])
+            ["hipcc", "rocminfo", "cmake", "ninja", "podman", "docker", "systemctl"],
+        )
         self.assertIsNone(report["executables"]["docker"])
         self.assertEqual(report["executables"]["hipcc"], "/usr/bin/hipcc")
 
     def test_missing_commands_report_none(self):
         report = doctor.build_report({}, "k", lambda name: None)
-        self.assertTrue(
-            all(v is None for v in report["executables"].values()))
+        self.assertTrue(all(v is None for v in report["executables"].values()))
 
     def test_missing_id_fields_not_classified(self):
-        report = doctor.build_report({"NAME": "Weird"}, "k",
-                                     lambda name: None)
+        report = doctor.build_report({"NAME": "Weird"}, "k", lambda name: None)
         self.assertIsNone(report["os"]["id"])
         self.assertIsNone(report["os"]["version_id"])
         self.assertNotIn("supported", report)
@@ -47,27 +45,36 @@ class CliTests(unittest.TestCase):
             stack.enter_context(mock.patch.object(sys, "stdout", out))
             stack.enter_context(mock.patch.object(sys, "stderr", err))
             if os_error is None:
-                stack.enter_context(mock.patch.object(
-                    cli.platform, "freedesktop_os_release",
-                    return_value=os_release or {}))
+                stack.enter_context(
+                    mock.patch.object(
+                        cli.platform,
+                        "freedesktop_os_release",
+                        return_value=os_release or {},
+                    )
+                )
             else:
-                stack.enter_context(mock.patch.object(
-                    cli.platform, "freedesktop_os_release",
-                    side_effect=os_error))
-            stack.enter_context(mock.patch.object(
-                cli.platform, "release", return_value="0.0-test"))
-            stack.enter_context(mock.patch.object(
-                cli.shutil, "which", return_value=None))
+                stack.enter_context(
+                    mock.patch.object(
+                        cli.platform, "freedesktop_os_release", side_effect=os_error
+                    )
+                )
+            stack.enter_context(
+                mock.patch.object(cli.platform, "release", return_value="0.0-test")
+            )
+            stack.enter_context(
+                mock.patch.object(cli.shutil, "which", return_value=None)
+            )
             rc = cli.main(argv)
         return rc, out.getvalue(), err.getvalue()
 
     def test_json_mode_is_parseable_and_no_subprocess(self):
         with mock.patch("subprocess.run") as spawn:
             rc, out, _ = self._run(
-                ["doctor", "--json"],
-                {"ID": "fedora", "VERSION_ID": "42"})
+                ["doctor", "--json"], {"ID": "fedora", "VERSION_ID": "42"}
+            )
         spawn.assert_not_called()
         report = json.loads(out)
+        self.assertEqual(rc, 0)
         self.assertEqual(report["schema_version"], 1)
         self.assertEqual(report["os"]["id"], "fedora")
 
