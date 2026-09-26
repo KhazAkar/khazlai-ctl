@@ -53,8 +53,9 @@ khazlai-ctl is an independent, portable installer+updater.
 
 ## Explicit non-claims
 
-The CLI is not yet implemented or installed anywhere. khazlai-ctl
-itself has no tested installer on ANY operating system; the Fedora
-ROCm 7.1.1 figure is only the prior fleet's measured host
+Only `doctor` exists, and it is a read-only fact reporter. The
+installer, plan, stage/promote and updater are not implemented.
+khazlai-ctl has no tested installer on ANY operating system; the
+Fedora ROCm 7.1.1 figure is only the prior fleet's measured host
 baseline, not evidence that ctl works there. No host OS is
 validated.

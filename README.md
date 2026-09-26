@@ -9,8 +9,13 @@ inference runtimes, models and supporting services.
 
 ## Status
 
-Documentation scaffold only. There is no CLI yet; nothing here
-claims the tool is installed, functional, or validated on any OS.
+`doctor` exists as a read-only probe
+(`PYTHONPATH=src python3 -m khazlai_ctl doctor [--json]`); it
+reports observed host facts (os-release, kernel, presence of
+seven toolchain executables) and prints
+`Support status: not evaluated`. `plan`, stage/verify/promote/
+rollback and the updater are not implemented. Nothing here
+claims the installer works or that any OS is validated.
 
 ## Intended scope (design boundary)
 

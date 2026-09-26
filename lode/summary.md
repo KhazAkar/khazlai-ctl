@@ -7,9 +7,11 @@ hosts.
 
 ## Current state
 
-- Lode documentation scaffold only; no CLI, no code, no OS
-  validation claims.
-- Design boundary accepted in `decisions/001-khazlai-ctl-boundary.md`.
+- `doctor` implemented (`src/khazlai_ctl/doctor.py`, `cli.py`):
+  read-only host fact collection with fixed JSON schema; unit
+  tests cover structure, missing tools and os-release failure.
+- `plan`, staging, promotion and the updater are NOT
+  implemented.
 
 ## Invariants
 
