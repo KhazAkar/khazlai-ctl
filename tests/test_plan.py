@@ -169,6 +169,109 @@ class PlanTests(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertEqual(json.loads(out.getvalue())["status"], "unverified")
 
+    def test_toml_profile_matches_json_plan_without_running_commands(self):
+        text = f'''
+schema_version = 1
+kind = "llama_cpp_hip_build"
+channel = "release"
+[source]
+repository = "{SOURCE}"
+tag = "v0.5.0"
+commit = "{COMMIT}"
+[cmake]
+GGML_HIP = "ON"
+GGML_VULKAN = "OFF"
+GGML_HIP_NO_VMM = "ON"
+GPU_TARGETS = "gfx1102;gfx1103"
+LLAMA_BUILD_SERVER = "ON"
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            profile = Path(tmp) / "ctl.toml"
+            profile.write_text(text)
+            out = io.StringIO()
+            with mock.patch("subprocess.run") as spawn, redirect_stdout(out):
+                rc = cli.main(
+                    [
+                        "plan",
+                        "--profile",
+                        str(profile),
+                        "--source-dir",
+                        "/a",
+                        "--build-dir",
+                        "/b",
+                        "--json",
+                    ]
+                )
+            spawn.assert_not_called()
+            self.assertEqual(rc, 0)
+            self.assertEqual(
+                json.loads(out.getvalue()),
+                plan.build_plan(fixture(), "/a", "/b"),
+            )
+
+    def test_toml_nightly_without_tag_has_explicit_null_pin(self):
+        text = f'''
+schema_version = 1
+kind = "llama_cpp_hip_build"
+channel = "nightly"
+[source]
+repository = "{SOURCE}"
+commit = "{COMMIT}"
+[cmake]
+GGML_HIP = "ON"
+GGML_VULKAN = "OFF"
+GGML_HIP_NO_VMM = "ON"
+GPU_TARGETS = "gfx1102;gfx1103"
+LLAMA_BUILD_SERVER = "ON"
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            profile = Path(tmp) / "nightly.toml"
+            profile.write_text(text)
+            out = io.StringIO()
+            with redirect_stdout(out):
+                rc = cli.main(
+                    [
+                        "plan",
+                        "--profile",
+                        str(profile),
+                        "--source-dir",
+                        "/a",
+                        "--build-dir",
+                        "/b",
+                        "--json",
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            self.assertEqual(
+                json.loads(out.getvalue()),
+                plan.build_plan(fixture("nightly"), "/a", "/b"),
+            )
+
+    def test_toml_unknown_extension_and_invalid_syntax_fail_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for filename, text in (
+                ("broken.toml", "schema_version = ["),
+                ("profile.txt", json.dumps(fixture())),
+            ):
+                with self.subTest(filename=filename):
+                    profile = Path(tmp) / filename
+                    profile.write_text(text)
+                    err = io.StringIO()
+                    with redirect_stderr(err):
+                        rc = cli.main(
+                            [
+                                "plan",
+                                "--profile",
+                                str(profile),
+                                "--source-dir",
+                                "/a",
+                                "--build-dir",
+                                "/b",
+                            ]
+                        )
+                    self.assertEqual(rc, 2)
+                    self.assertIn("invalid profile", err.getvalue())
+
     def test_plain_plan_never_renders_copyable_shell_commands(self):
         with tempfile.TemporaryDirectory() as tmp:
             profile = Path(tmp) / "profile.json"

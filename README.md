@@ -1,7 +1,8 @@
 # khazlai-ctl
 
-Part of the KhazLAI Stack. Planned home: `gitlab.com/khazlabz/khazlai-ctl`
-(private pending license and publication review).
+Part of the KhazLAI Stack: <https://gitlab.com/khazlabz/khazlai-ctl>.
+Source is Apache-2.0 (`LICENSE`). The GitLab project remains
+private pending explicit publication confirmation.
 
 A portable local-LLM fleet installer and updater: one tool that
 probes a host, plans, stages, validates, promotes and rolls back
@@ -17,13 +18,14 @@ and prints `Support status: not evaluated`.
 `plan` exists as a read-only plan printer
 (`khazlai plan --profile PATH --source-dir ABS --build-dir ABS
 [--json]`): it validates a versioned llama.cpp HIP build profile
-and emits argv-only CMake command arrays (printed as JSON token
+(`.json` or `.toml`, same strict schema) and emits argv-only
+CMake command arrays (printed as JSON token
 arrays, never copyable shell). It never reads a checkout, never
 invokes CMake, and always reports `status: unverified` /
 `promotes: false`.
 
 All Python work is managed exclusively by Astral `uv`
-(Python 3.12, locked):
+(Python >= 3.11, locked to 3.12 locally):
 
 ```sh
 uv sync --locked
@@ -31,7 +33,7 @@ uv run --locked khazlai doctor --json
 # read-only plan against a versioned profile (paths must exist
 # only when you later execute the plan yourself):
 uv run --locked --project /path/to/khazlai-ctl khazlai plan \
-    --profile /path/to/profile.json \
+    --profile /path/to/profile.toml \
     --source-dir /abs/source --build-dir /abs/build --json
 ```
 

@@ -15,6 +15,9 @@
 - `decisions/002-readonly-pinned-build-plan.md` -- `khazlai plan`
   strict profile validator emitting argv-only, always
   unverified, never executes
+- `decisions/003-toml-and-json-profiles.md` -- `.toml`/`.json`
+  suffix dispatch, TOML null normalization, Python >= 3.11 for
+  tomllib
 
 ## Not in this repo
 

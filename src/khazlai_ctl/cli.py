@@ -5,14 +5,30 @@ import json
 import platform
 import shutil
 import sys
+import tomllib
 from pathlib import Path
 
 from . import doctor, plan
 
 
+def _load_profile(path):
+    profile = Path(path)
+    if profile.suffix == ".json":
+        return json.loads(profile.read_text())
+    if profile.suffix == ".toml":
+        manifest = tomllib.loads(profile.read_text())
+        manifest.setdefault("reference_build", None)
+        if manifest.get("channel") == "nightly":
+            source = manifest.get("source")
+            if isinstance(source, dict):
+                source.setdefault("tag", None)
+        return manifest
+    raise ValueError(f"unsupported profile extension {profile.suffix!r}")
+
+
 def _plan(args) -> int:
     try:
-        manifest = json.loads(Path(args.profile).read_text())
+        manifest = _load_profile(args.profile)
         report = plan.build_plan(manifest, args.source_dir, args.build_dir)
     except (OSError, ValueError, TypeError) as exc:
         print(f"khazlai: invalid profile: {exc}", file=sys.stderr)

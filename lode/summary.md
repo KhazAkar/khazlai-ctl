@@ -10,9 +10,11 @@ hosts.
 - `doctor` implemented (`src/khazlai_ctl/doctor.py`, `cli.py`):
   read-only host fact collection with fixed JSON schema; unit
   tests cover structure, missing tools and os-release failure.
-- `plan` implemented (`src/khazlai_ctl/plan.py`): strict profile
-  validation plus argv-only configure/build commands; read-only,
-  always `unverified`, never promotes.
+- `plan` implemented (`src/khazlai_ctl/plan.py`, loader in
+  `cli.py`): strict profile validation for `.json` and `.toml`
+  (normalized to the same schema) plus argv-only
+  configure/build commands; read-only, always `unverified`,
+  never promotes. Requires Python >= 3.11 (stdlib `tomllib`).
 - Staging, promotion and the updater are NOT implemented.
 
 ## Invariants
