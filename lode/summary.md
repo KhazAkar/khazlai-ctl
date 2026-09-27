@@ -46,12 +46,13 @@ stack on Linux hosts. Migration and generalization are incomplete.
 - `generate` implemented: validated `local_ai_setup` renders
   backend config + unit text as a preview bundle with stable
   per-service revisions; llama.cpp/FLUX.2-sd.cpp/Bifrost only;
-  never writes or applies.
-- `plan-stack` implemented (`src/khazlai_ctl/stack_schema.py`,
-  `stack_plan.py`, `stack_changes.py`, `cli.py`): strict
-  `local_ai_stack` profile validation (standalone mode only) plus
-  a pure deterministic plan - units, dependency graph,
-  admission-guard nodes, routes and pending checks; never renders,
+  never writes or applies (ADR 011).
+- `stage-generation`/`verify-generation` implemented (ADR 012):
+  inert blob+manifest archive with descriptor-relative no-follow
+  IO and opt-in `--verify-native` checks; no promotion.
+- `plan-stack` implemented (`stack_schema.py`, `stack_plan.py`,
+  `stack_changes.py`, `cli.py`): strict `local_ai_stack` profile
+  validation plus a pure deterministic plan; never renders,
   fetches or executes. `compare` (ADR 010) is a separate command
   giving a read-only declared-only change preview between two
   profiles, with per-service scope, `outside_scope`/availability
@@ -158,10 +159,9 @@ Remaining acceptance blockers:
   secrets/weights handling, cutover prerequisites, observable
   failures and an intact old deployment until cutover is approved.
 
-Next integration slice: versioned intent/resolved-generation
-contract toward guided setup, then lifecycle apply, update and
-rollback of generated revisions (ADR 009/011); do not build a
-resident manager.
+Next integration slice: store promotion + lifecycle apply/update/
+rollback of generated revisions, then guided setup resolution
+(ADR 009/011/012); no resident manager.
 
 
 ## Migration inventory

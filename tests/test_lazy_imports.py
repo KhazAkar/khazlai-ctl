@@ -116,6 +116,36 @@ class LazyImportTests(unittest.TestCase):
                     "--store-root",
                     str(Path(tmp) / "store"),
                 ],
+                [
+                    "stage-generation",
+                    "--setup",
+                    str(setup_file),
+                    "--store-root",
+                    str(Path(tmp) / "store"),
+                    "--stage-dir",
+                    str(Path(tmp) / "stage-preview"),
+                ],
+                [
+                    "stage-generation",
+                    "--setup",
+                    str(setup_file),
+                    "--store-root",
+                    str(Path(tmp) / "store"),
+                    "--stage-dir",
+                    str(Path(tmp) / "stage"),
+                    "--execute",
+                ],
+                ["stage-generation", "--help"],
+                ["verify-generation", "--help"],
+                [
+                    "verify-generation",
+                    "--setup",
+                    str(setup_file),
+                    "--store-root",
+                    str(Path(tmp) / "store"),
+                    "--stage-dir",
+                    str(Path(tmp) / "stage"),
+                ],
             ):
                 with self.subTest(command=args[0]):
                     result = guarded_cli(args)

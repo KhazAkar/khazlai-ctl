@@ -267,6 +267,91 @@ def _generate(args) -> int:
     return 0 if report["status"] != "blocked" else 1
 
 
+_ARCHIVE_OK = {
+    "planned",
+    "staged_configuration",
+    "configuration_verified",
+    "native_artifacts_verified",
+}
+_ARCHIVE_RC = {
+    "interrupted": 130,
+}
+
+
+def _archive_result(report, as_json):
+    print_map = {
+        "stage_generation": "Stage",
+        "verify_generation": "Verify",
+    }
+    if as_json:
+        print(json.dumps(report, sort_keys=True))
+    else:
+        print(
+            f"{print_map[report['operation']]}: {report['stage_dir']} "
+            f"({report['status']})"
+        )
+        for entry in report["files"]:
+            print(f"  {entry['path']} -> {entry['blob']}")
+        print(
+            f"  configuration_verified={report['configuration_verified']} "
+            f"native_artifacts_verified={report['native_artifacts_verified']}"
+        )
+        for item in report["native_verification"]:
+            print(f"  native {item['service']}: {item['status']}")
+            for message in item["errors"]:
+                print(f"    error: {message}")
+            artifact = item["artifact_verification"]
+            if artifact is not None:
+                for message in artifact.get("errors", []):
+                    print(f"    artifact error: {message}")
+        for error in report["errors"]:
+            print(f"  error: {error['path']}: {error['message']}")
+        for blocker in report["blockers"]:
+            print(f"  blocker: {blocker}")
+        for limitation in report["limitations"]:
+            print(f"  limitation: {limitation}")
+        print("No units INSTALLED, processes started or deployment authorized")
+    if report["status"] in _ARCHIVE_RC:
+        return _ARCHIVE_RC[report["status"]]
+    return 0 if report["status"] in _ARCHIVE_OK else 1
+
+
+def _stage_generation(args) -> int:
+    from . import generation_stage
+
+    try:
+        report = generation_stage.stage_generation(
+            _load_document(args.setup),
+            args.store_root,
+            args.stage_dir,
+            execute=args.execute,
+        )
+    except KeyboardInterrupt:
+        return 130
+    except (OSError, ValueError, TypeError) as exc:
+        print(f"khazlai: invalid stage input: {exc}", file=sys.stderr)
+        return 2
+    return _archive_result(report, args.json)
+
+
+def _verify_generation(args) -> int:
+    from . import generation_stage
+
+    try:
+        report = generation_stage.verify_generation(
+            _load_document(args.setup),
+            args.store_root,
+            args.stage_dir,
+            verify_native=args.verify_native,
+        )
+    except KeyboardInterrupt:
+        return 130
+    except (OSError, ValueError, TypeError) as exc:
+        print(f"khazlai: invalid verify input: {exc}", file=sys.stderr)
+        return 2
+    return _archive_result(report, args.json)
+
+
 def _check_startup(args) -> int:
     from . import startup
 
@@ -408,6 +493,34 @@ def main(argv=None) -> int:
     gen.add_argument("--store-root", required=True)
     gen.add_argument("--json", action="store_true", help="emit machine-readable JSON")
     gen.set_defaults(func=_generate)
+    stg = sub.add_parser(
+        "stage-generation",
+        help="preview or create an inert staged generation archive",
+    )
+    stg.add_argument("--setup", required=True)
+    stg.add_argument("--store-root", required=True)
+    stg.add_argument("--stage-dir", required=True)
+    stg.add_argument(
+        "--execute",
+        action="store_true",
+        help="create the private stage archive",
+    )
+    stg.add_argument("--json", action="store_true", help="emit machine-readable JSON")
+    stg.set_defaults(func=_stage_generation)
+    vgn = sub.add_parser(
+        "verify-generation",
+        help="read-only verification of a staged generation archive",
+    )
+    vgn.add_argument("--setup", required=True)
+    vgn.add_argument("--store-root", required=True)
+    vgn.add_argument("--stage-dir", required=True)
+    vgn.add_argument(
+        "--verify-native",
+        action="store_true",
+        help="additionally verify native artifact manifests and ELF pins",
+    )
+    vgn.add_argument("--json", action="store_true", help="emit machine-readable JSON")
+    vgn.set_defaults(func=_verify_generation)
     args = parser.parse_args(argv)
     return args.func(args)
 

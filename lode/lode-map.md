@@ -48,6 +48,10 @@
   `khazlai generate`: pure preview rendering of backend configs
   and systemd/Quadlet units with stable per-service revisions;
   preview only, never writes
+- `decisions/012-inert-generation-staging.md` --
+  `stage-generation`/`verify-generation`: inert private archive
+  (blob digests, manifest written last) with descriptor-relative
+  no-follow verification and opt-in native ELF/pin checks
 
 ## Not in this repo
 
