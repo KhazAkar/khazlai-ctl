@@ -75,6 +75,8 @@ class LazyImportTests(unittest.TestCase):
             profile.write_text(json.dumps(manifest))
             stack = Path(tmp) / "stack.json"
             stack.write_text(json.dumps(stack_profile()))
+            stack_old = Path(tmp) / "stack-old.json"
+            stack_old.write_text(json.dumps(stack_profile()))
             for args in (
                 [
                     "plan",
@@ -93,6 +95,15 @@ class LazyImportTests(unittest.TestCase):
                     str(source),
                 ],
                 ["plan-stack", "--profile", str(stack)],
+                [
+                    "plan-stack",
+                    "--profile",
+                    str(stack),
+                    "--against",
+                    str(stack_old),
+                    "--service",
+                    "worker",
+                ],
             ):
                 with self.subTest(command=args[0]):
                     result = guarded_cli(args)

@@ -10,8 +10,8 @@ Fedora host using packaged Podman and user-scope systemd services
 in standalone mode, with a required Bifrost gateway, a standalone
 stable-diffusion.cpp image service and optional LocalAI utility
 services. Full LocalAI mode, Ubuntu, Docker, static Podman and
-LiteLLM are future targets that remain explicitly unvalidated.
-Nothing in this tool installs, promotes or cuts over a stack.
+LiteLLM remain explicitly unvalidated future targets. Nothing in
+this tool installs, promotes or cuts over a stack.
 
 ## Intended setup experience (not implemented yet)
 
@@ -26,10 +26,12 @@ without having to hand-author it:
 probe -> choose -> review -> generate/validate -> activate ->
 rollback
 
-Secret values, model weights and mutable application data stay
-outside generated generations; no DSL is required. See
-[ADR 009](lode/decisions/009-declarative-generated-configuration.md)
-for the target lifecycle.
+You make the final tuning and activation decisions; ctl proposes
+a baseline with its evidence and supports per-service and
+whole-stack changes without restarting unrelated services. Secret
+values, model weights and mutable data stay outside generations;
+no DSL required. See
+[ADR 009](lode/decisions/009-declarative-generated-configuration.md).
 
 ## Start here
 
@@ -101,10 +103,23 @@ environment file or weight is read and no unit text is written.
 Blockers in the report mean the stack is **not** deployable even
 though the command exits 0.
 
+Add `--against` to compare a candidate with a current profile;
+repeat `--service` to restrict the scope:
+
+```sh
+uv run --locked khazlai plan-stack --profile /path/to/new.toml \
+  --against /path/to/current.toml --service worker --json
+```
+
+This compares declared settings only (no files, running state or
+tuning): it lists changed nodes and their fields, flags changes
+outside the selected scope, and reports availability impacts for
+unchanged dependents - nothing is restarted and a satisfied scope
+is not approval. See ADR 010.
+
 ### 3. Inspect build intent and source state (optional)
 
-These are standalone diagnostics; `stage-build` repeats the source
-gate itself, so you do not need to run them manually every time.
+Standalone diagnostics; `stage-build` repeats the source gate.
 
 ```sh
 uv run --locked khazlai plan --profile /path/to/build.toml \
@@ -113,9 +128,9 @@ uv run --locked khazlai verify-source --profile /path/to/build.toml \
   --source-dir /path/to/checkout --json
 ```
 
-`plan` prints the build argv without executing it. `verify-source`
-hashes the local tracked state against your pinned commit/tag; it
-never fetches, checks out or talks to a remote.
+`plan` prints the build argv without executing it;
+`verify-source` hashes the local tracked state against your
+pinned commit/tag - no fetch, checkout or remote access.
 
 ### 4. Preview, then explicitly build
 
@@ -130,16 +145,15 @@ verify future build outputs. Review it, then rerun
 the **same** command with `--execute` added. Do not `mkdir` the
 stage leaf first; it must not exist.
 
-`--execute` snapshots only the pinned tracked files into a new
-private stage and builds in a Bubblewrap sandbox: read-only source
-and `/usr`, no network/home/GPU access, clean environment, no
-fallback if the sandbox cannot start. `--jobs` (default 1) and
-`--timeout` (default 3600 seconds) bound the build; each command's
-output is capped at 16 MiB and a cap hit is an explicit failure,
-with logs and the report retained. CPU and RAM are not quotas. A
-successful build ends `built_unverified`; adding
+`--execute` snapshots only pinned tracked files into a new private
+stage and builds in a Bubblewrap sandbox: read-only source and
+`/usr`, no network/home/GPU, clean environment, no fallback if the
+sandbox cannot start. `--jobs` (default 1) and `--timeout`
+(default 3600 s) bound the build; output is capped at 16 MiB per
+command and a cap hit is an explicit failure, with logs retained.
+CPU and RAM are not quotas. Success ends `built_unverified`;
 `--artifact-manifest /path/to/artifacts.toml` can yield
-`staged_verified` by hashing staged bytes against your pins, and
+`staged_verified` by hashing staged bytes against your pins -
 observed hashes never become pins. Nothing is installed, restarted
 or promoted.
 
@@ -156,20 +170,20 @@ files; `check-startup` repeats the static gate itself, and its
 manifest must pin both staged binaries and their library closure.
 Its default is a read-only preview. Add `--execute` to run exactly
 `llama-server --version` and `llama-bench --version` in the same
-sandbox shape: build tree read-only, a shared 30-second total
-deadline (`--timeout`), 64 KiB output cap per command, and logs
-returned in the report while the stage stays unchanged. This is
-not a model load, inference run or GPU check.
+sandbox shape: build tree read-only, a shared 30-second deadline
+(`--timeout`), 64 KiB per command, logs returned while the stage
+stays unchanged. This is not a model load, inference run or GPU
+check.
 
 ### 6. Stop at the current boundary
 
-There is no unit rendering or installation, host provisioning,
-model/GPU qualification, activation, update or rollback yet. Do not
-work around that with manual `cp`, `systemctl` or `podman run`
-commands. The remaining acceptance blockers are tracked in
-[lode/summary.md](lode/summary.md); the next planned work is
-setup resolution and generation of backend configuration plus
-units (ADR 009). Planning and startup success are not production
+No unit rendering/installation, host provisioning, model/GPU
+qualification, activation, update or rollback yet. Do not work
+around that with manual `cp`, `systemctl` or `podman run` commands.
+Remaining acceptance blockers are in
+[lode/summary.md](lode/summary.md); next planned work is setup
+resolution and generation of backend configuration plus units
+(ADR 009). Planning and startup success are not production
 readiness.
 
 ## Read results correctly
@@ -181,63 +195,49 @@ readiness.
 | `verified` | The requested source or static-artifact gate passed; inspect `operation` to distinguish them |
 | `built_unverified` | Sandbox build ran and completed; outputs are not trusted |
 | `staged_verified` | Staged pins and the static ELF dependency gate passed |
-| `startup_passed` | The two fixed `--version` commands exited 0 in the sandbox; not runtime qualification |
+| `startup_passed` | Both `--version` commands exited 0 in the sandbox; not runtime qualification |
 
-Prefer `--json` for automation: exit code 0 can mean a preview,
-not a verified result. Exit codes: 0 for the success statuses
-above, 2 for invalid input, 1 for failed/blocked results (and
-`doctor` host errors), 130 for interruption during staging or
-startup. `runtime_verified` and `promotes` stay false wherever
-they appear.
+Prefer `--json` for automation: exit 0 can mean a preview, not a
+verified result. Exit codes: 0 for the success statuses, 2 for
+invalid input, 1 for failed/blocked (and `doctor` host errors),
+130 for interruption during staging or startup.
+`runtime_verified` and `promotes` stay false wherever emitted.
 
 Troubleshooting:
 
-- Dirty or unpinned source checkout: `verify-source` and
-  `stage-build` refuse by design; clean it up first.
-- Stage leaf already exists: pick a fresh name; stages are never
-  reused or cleaned automatically.
-- Missing `bwrap`: the operation reports `blocked`; there is no
-  unsandboxed fallback.
-- Untrusted or missing pins: verification blocks; it never fills
-  pins in for you.
+- Dirty/unpinned source checkout: `verify-source`/`stage-build`
+  refuse by design; clean it first.
+- Stage leaf exists: pick a fresh name; stages are never reused.
+- Missing `bwrap`: reports `blocked`; no unsandboxed fallback.
+- Untrusted/missing pins: verification blocks; pins are never
+  auto-filled.
 
 ## For contributors
 
 The mental model: `CLI -> input validation -> pure plan OR
-explicit gated I/O -> report`. Modules load on demand per command,
-so `--help`, `doctor` and `plan` never import the binary parsers
-or sandbox machinery.
+explicit gated I/O -> report`. Modules load on demand per command.
+Production modules below live in `src/khazlai_ctl/`; read order:
 
-Suggested read order:
+- `doctor.py` + `tests/test_doctor.py`: smallest read-only command.
+- `cli.py`: loaders, argument dispatch, output, exit codes.
+- `stack_schema.py` (shape/cross-reference validation),
+  `stack_plan.py` (graph/report) and `stack_changes.py` (declared
+  change previews): pure, no I/O.
+- `plan.py` (build argv) and `verify.py` (source proof).
+- `artifact_manifest.py`, `elf_reader.py`, `artifacts.py`: pins
+  and static ELF analysis (binary handling is specialized).
+- `stage.py` (orchestration), `stage_snapshot.py` (snapshot),
+  `build_sandbox.py` (isolation/bounds), `startup.py` (smoke).
+- `tests/test_*.py`: disposable fixtures/mocks; happy path first;
+  no live-fleet tests.
 
-- `src/khazlai_ctl/doctor.py` + `tests/test_doctor.py`: the
-  smallest read-only command.
-- `src/khazlai_ctl/cli.py`: loaders, argument dispatch, output
-  formatting and exit codes.
-- `src/khazlai_ctl/stack_schema.py` (shape and cross-reference
-  validation) and `src/khazlai_ctl/stack_plan.py` (graph and
-  report): pure, no I/O.
-- `src/khazlai_ctl/plan.py` (build argv) and
-  `src/khazlai_ctl/verify.py` (source proof).
-- `src/khazlai_ctl/artifact_manifest.py`, `elf_reader.py` and
-  `artifacts.py`: declared pins and static ELF analysis, kept
-  separate because binary format handling is specialized.
-- `src/khazlai_ctl/stage.py` (orchestration),
-  `stage_snapshot.py` (filesystem snapshot), `build_sandbox.py`
-  (process isolation and bounds), `startup.py` (version smoke).
-- `tests/test_*.py`: disposable fixtures and mocks; a successful
-  fixture is exercised before edge cases; there are no live-fleet
-  tests.
+Start small: failing test, a small clear helper, then the gates -
+no frameworks or generic adapter architecture. See `AGENTS.md` for
+the workflow agreement and `lode/lode-map.md` for decisions.
 
-Start small: write a failing test, implement a small clear helper,
-then run the gates - do not add frameworks or generic adapter
-architecture. See `AGENTS.md` for the workflow agreement and
-`lode/lode-map.md` for where design decisions live and why.
-
-Developer commands (review the unsafe-fix diff before accepting it;
-the final gate requires zero findings without new suppressions -
-prefer changed paths over `src tests` day to day to avoid unrelated
-churn):
+Developer commands (review the unsafe-fix diff first; the final
+gate requires zero findings without new suppressions - prefer
+changed paths over `src tests` day to day):
 
 ```sh
 uv run --locked ruff check --fix --unsafe-fixes src tests

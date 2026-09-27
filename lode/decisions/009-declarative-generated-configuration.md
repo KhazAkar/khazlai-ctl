@@ -106,6 +106,29 @@ operations. Prefer clear fixed component adapters and existing
 systemd/Podman mechanisms; no resident reconciler, permanent ctl
 database, generic orchestration framework or OS-wide takeover.
 
+### User-led tuning and scoped switching
+
+ctl proposes a sensible baseline with its assumptions and evidence,
+then offers granular adjustments. The user makes the final tuning
+and activation decisions. Valid explicit choices take precedence
+within supported capability/safety constraints; refreshed probes
+or tuning must not silently overwrite those choices. Recommendations
+are not measured tuning unless a measurement actually occurred.
+
+Support both per-service and whole-stack changes: operational
+start/stop/restart and configuration/model/backend variants are
+separate concerns. A service change includes its owned helper units;
+gateway/catalog or shared-resource effects must appear in the
+approval preview. Unrelated services must not be restarted merely
+because a new stack generation was recorded. Keep unchanged service
+revisions stable rather than changing every path on every update.
+
+Component rollback must be checked against the remaining stack;
+whole-stack rollback restores a coherent selection of component
+revisions. Neither scope bypasses qualification, drift checks or
+explicit approval. The current declared-profile comparison is only
+a foundation; it neither generates configuration nor operates services.
+
 ## Consequences
 
 - Users get guided setup and generated configurations, not a pile

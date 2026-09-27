@@ -44,10 +44,13 @@ stack on Linux hosts. Migration and generalization are incomplete.
   observed output hashes are never trusted pins.
   `runtime_verified`/`promotes` always false; no cleanup/resume.
 - `plan-stack` implemented (`src/khazlai_ctl/stack_schema.py`,
-  `stack_plan.py`, `cli.py`): strict `local_ai_stack` profile
-  validation (standalone mode only) plus a pure deterministic
-  plan - units, dependency graph, admission-guard nodes, routes
-  and pending checks; never renders, fetches or executes.
+  `stack_plan.py`, `stack_changes.py`, `cli.py`): strict
+  `local_ai_stack` profile validation (standalone mode only) plus
+  a pure deterministic plan - units, dependency graph,
+  admission-guard nodes, routes and pending checks; never renders,
+  fetches or executes. `--against` adds a read-only declared-only
+  change preview with per-service scope, `outside_scope`/
+  availability impacts and no restart commands (ADR 010).
 - `check-startup` implemented (`src/khazlai_ctl/startup.py`,
   `cli.py`): read-only re-verification plus argv planning by
   default; `--execute` runs the two fixed `--version` commands
