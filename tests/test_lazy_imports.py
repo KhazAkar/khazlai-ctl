@@ -165,6 +165,13 @@ class LazyImportTests(unittest.TestCase):
                 ],
                 ["publish-generation", "--help"],
                 ["verify-store", "--help"],
+                ["preflight", "--help"],
+                ["apply", "--help"],
+                ["rollback", "--help"],
+                ["stop", "--help"],
+                ["recover", "--help"],
+                ["status", "--help"],
+                ["logs", "--help"],
                 [
                     "verify-generation",
                     "--setup",

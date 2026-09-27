@@ -60,7 +60,7 @@ class GenerateCliTests(unittest.TestCase):
             self.assertIn("generated_unverified", text)
             self.assertIn("worker", text)
             self.assertIn(".target", text)
-            self.assertIn("service_apply_not_implemented", text)
+            self.assertIn("session_apply_unqualified_on_live_host", text)
             self.assertIn(
                 "No units written, processes started or deployment authorized",
                 text,

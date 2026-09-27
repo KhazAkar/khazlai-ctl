@@ -14,23 +14,15 @@ promotes or cuts over a stack.
 ## Intended setup experience (not implemented yet)
 
 The design direction is declarative ownership of the whole stack:
-you choose capabilities, models and constraints; ctl probes and
-proposes a setup, with retuning only on explicit opt-in. ctl will
-resolve your choices and approved evidence into a saved manifest,
-then generate every managed backend configuration and unit from
-it - inspectable, never hand-authored:
+choose capabilities, models and constraints; ctl proposes a
+baseline plus granular adjustments and you decide (ADR 009):
 
 probe -> choose -> review -> generate/validate -> activate ->
 rollback
 
-ctl proposes a sensible baseline and granular adjustments with its
-evidence; you make the final tuning and activation decisions. It
-supports per-service and whole-stack changes without restarting
-unrelated services. Secret values, model weights and mutable data
-stay outside generations; no DSL required. See
-[ADR 009](lode/decisions/009-declarative-generated-configuration.md).
-Generation + inert staging are implemented (ADR 011/012); guided
-resolution is not.
+Secret values, model weights and mutable data stay outside
+generations; no DSL required. Guided resolution is not yet
+implemented.
 
 ## Start here
 
@@ -60,9 +52,9 @@ implemented; documents are not interchangeable:
 Both JSON and TOML are accepted. Keep real profiles, secrets and
 model weights outside this repository; sample paths and `<sha256>`
 placeholders in the ADRs are not runnable until replaced. Expected
-pins are trusted inputs you supply; observed build hashes never
-become pins automatically; `reference_build` pins are not portable.
-No pin-approval workflow exists yet.
+pins are trusted inputs; observed build hashes never become pins;
+`reference_build` pins are not portable. No approval workflow
+exists yet.
 
 ## Current low-level workflow
 
@@ -87,35 +79,24 @@ Reads only the stack profile. Prints namespaced unit/definition
 names, dependency order, admission-guard nodes, routes and pending
 verification steps (`unit` = the systemd `.service` name that
 would exist; `definition` = native `.service` or Quadlet
-`.container` file). No
-external config, env file or weight is read. Report blockers mean
-the stack is **not** deployable even though the command exits 0.
+`.container` file). Report blockers mean the stack is **not**
+deployable even though the command exits 0.
 
 `plan-stack` plans one profile; `compare` previews the difference
-between two profiles (repeat `--service` to restrict scope):
+between two profiles (repeat `--service` to restrict scope), with
+changed nodes/fields, outside-scope changes and availability
+impacts - declared settings only, nothing restarts (ADR 010):
 
 ```sh
 uv run --locked khazlai compare --current /path/to/current.toml \
   --candidate /path/to/new.toml --service worker --json
-```
-
-Declared settings only (no files, running state or tuning):
-changed nodes/fields, outside-scope changes and availability
-impacts - nothing restarts and a satisfied scope is not approval.
-See ADR 010.
-
-A `local_ai_setup` document renders as pure preview:
-
-```sh
 uv run --locked khazlai generate --setup /path/to/setup.toml \
   --store-root /path/to/store --json
 ```
 
-It prints the `models.ini` presets, native units, the Bifrost
+`generate` renders `models.ini`, native units, the Bifrost
 `config.json` + `.container` and the stack target under stable
-per-service revisions - all as report content; nothing is
-written, started or activated (`generated_unverified` keeps the
-blockers). Unsupported shapes exit 1, invalid input 2 (ADR 011).
+per-service revisions as report content only (ADR 011).
 
 ```sh
 uv run --locked khazlai stage-generation --setup /path/to/setup.toml \
@@ -123,10 +104,9 @@ uv run --locked khazlai stage-generation --setup /path/to/setup.toml \
 uv run --locked khazlai verify-generation --setup /path/to/setup.toml \
   --store-root /path/to/store --stage-dir /path/to/stage --json
 ```
-
-Review the stage preview, then repeat with `--execute` before
-verification. This writes a private archive, not the live store;
-`--verify-native` also reads pinned manifests and ELFs (ADR 012).
+Preview first, then `--execute` before verification. This writes
+a private archive, not the live store; `--verify-native` also
+reads pinned manifests and ELFs (ADR 012).
 ```sh
 uv run --locked khazlai publish-generation --setup /path/to/setup.toml \
   --store-root /path/to/store --stage-dir /path/to/stage --json
@@ -188,15 +168,32 @@ their library closure. Default is read-only preview;
 (read-only tree, shared 30 s `--timeout`, 64 KiB caps, stage
 unchanged). Not a model load or GPU check.
 
-### 6. Stop at the current boundary
+### 6. Session lifecycle for the standalone trio (ADR 014)
 
-Generation, staging and store publication stop at inert config -
-no installation, provisioning, model/GPU qualification,
-activation, update or rollback yet. Do not work around that with
-manual `cp`, `systemctl` or `podman run`. Remaining blockers are
-in [lode/summary.md](lode/summary.md); next work is lifecycle
-apply/update/rollback plus guided setup (ADR 009/011/012/013).
-Generation previews and startup success are not readiness.
+```sh
+uv run --locked khazlai preflight --setup /path/to/setup.toml \
+  --store-root /path/to/store --json
+uv run --locked khazlai apply --setup /path/to/setup.toml \
+  --store-root /path/to/store --json
+uv run --locked khazlai apply --setup /path/to/setup.toml \
+  --store-root /path/to/store --execute --json
+uv run --locked khazlai status --name example --json
+uv run --locked khazlai logs --name example --service worker --json
+uv run --locked khazlai stop --name example --json
+uv run --locked khazlai rollback --name example --json
+uv run --locked khazlai recover --name example --json
+```
+
+Every mutation previews first; add `--execute` after review for
+explicit resource consent. State lives under
+`$XDG_RUNTIME_DIR/khazlai/<stack>`; nothing enables boot. Apply
+adopts pinned inputs, registers links, then starts only changed
+or inactive owned units. Interrupted work keeps `pending.json`
+until `recover --execute` is run deliberately. Retain externally
+pinned binaries and weights yourself; ctl does not snapshot or
+prune them. Topology changes need a new stack name. Live
+model/GPU/API qualification remains open in
+[lode/summary.md](lode/summary.md).
 
 ## Read results correctly
 | Status | Meaning |
@@ -206,6 +203,7 @@ Generation previews and startup success are not readiness.
 | `generated_unverified`/`blocked` (`generate`) | Bundle text previewed / unsupported combination refused; nothing written |
 | `staged_configuration`/`configuration_verified`/`native_artifacts_verified` (`stage-generation`/`verify-generation`) | Inert archive written / matches regenerated expectations / opt-in native gate passed; not installed (ADR 012) |
 | `published_configuration`/`store_verified` (`publish-generation`/`verify-store`) | Config written to the owned store / store matches regenerated expectations; still not activated (ADR 013) |
+| `preflight_passed`/`planned`/`applied`/`stopped`/`rolled_back`/`recovered`/`observed`/`logs_read` | Session lifecycle outcomes; `applied` is activation only, not API readiness (ADR 014) |
 | `verified` | The requested source or static-artifact gate passed; inspect `operation` to distinguish them |
 | `built_unverified` | Sandbox build ran and completed; outputs are not trusted |
 | `staged_verified` | Staged pins and the static ELF dependency gate passed |
@@ -213,12 +211,12 @@ Generation previews and startup success are not readiness.
 
 Prefer `--json` for automation: exit 0 can mean a preview, not a
 verified result. Exit codes: 0 for success statuses, 2 invalid
-input, 1 failed/blocked (and `doctor` host errors), 130
-interruption. `runtime_verified`/`promotes` stay false.
+input, 1 failed/blocked, 130 interruption.
+`runtime_verified`/`promotes` stay false.
 
-Troubleshooting: dirty/unpinned checkouts are refused; an existing
-stage leaf means pick a fresh name; missing `bwrap` reports
-`blocked`; untrusted/missing pins block verification.
+Troubleshooting: dirty/unpinned checkouts are refused; an
+existing stage leaf means pick a fresh name; missing `bwrap` or
+untrusted pins block.
 
 ## For contributors
 
@@ -233,17 +231,19 @@ in `src/khazlai_ctl/`. Read order:
   `backend_config.py`, `unit_text.py`: pure validation/planning/
   preview rendering, no I/O.
 - `generation_archive.py`, `generation_stage.py`,
-  `generation_native.py`, `store_layout.py`, `store_io.py`, `store_integrity.py`,
-  `generation_store.py`: inert archive IO, native pin checks
-  (ADR 012) and config-store publication (ADR 013).
-- `plan.py` (build argv), `verify.py` (source proof).
+  `generation_native.py`, `store_layout.py`, `store_io.py`,
+  `store_integrity.py`, `generation_store.py`: inert archive IO,
+  native pin checks (ADR 012) and store publication (ADR 013).
+- `host.py`, `session_io.py`, `preflight.py`, `lifecycle.py`:
+  bounded host calls, session state, input/host gates and session
+  orchestration (ADR 014); `plan.py`/`verify.py`: build argv +
+  source proof.
 - `artifact_manifest.py`, `elf_reader.py`, `artifacts.py`: pins
-  and static ELF analysis (binary handling is specialized).
+  and static ELF analysis (specialized binary handling).
 - `stage.py` (orchestration), `stage_snapshot.py` (snapshot),
   `build_sandbox.py` (isolation/bounds), `startup.py` (smoke).
 - `tests/test_*.py`: fixtures/mocks only; no live-fleet tests.
 
 Start with a failing test, then a small helper and the gates.
-See `AGENTS.md` and `lode/lode-map.md` for the mandatory gate
-list - it includes `ruff check --fix --unsafe-fixes` (review the
-diffs) followed by repo-wide ruff/format/ty and `unittest`.
+See `AGENTS.md`/`lode/lode-map.md`: `ruff check --fix --unsafe-fixes`
+(review diffs), then repo-wide ruff/format/ty and `unittest`.

@@ -17,19 +17,24 @@ from .generation_checks import (
 from .setup_schema import validate_setup
 from .stack_plan import build_stack_plan
 from .stack_schema import _fail, _path
-from .unit_text import bifrost_container, native_unit, stack_target
+from .unit_text import (
+    BIFROST_SERVICE_OVERRIDE,
+    bifrost_container,
+    native_unit,
+    stack_target,
+)
 
 RENDERER_VERSIONS = {
     "llama_cpp": 1,
     "stable_diffusion_cpp": 1,
-    "bifrost": 1,
+    "bifrost": 2,
 }
 
 ONGOING_BLOCKERS = [
-    "service_apply_not_implemented",
+    "session_apply_unqualified_on_live_host",
     "host_and_payload_verification_required",
     "model_gpu_gateway_qualification_not_implemented",
-    "activation_rollback_not_implemented",
+    "persistent_activation_not_implemented",
 ]
 
 GENERATION_LIMITATIONS = [
@@ -116,7 +121,10 @@ def _service_bundle(
 ):
     component = record["component"]
     if component == "bifrost":
-        extra = {"generated_config": bifrost_providers(plan_routes, models_by_id)}
+        extra = {
+            "generated_config": bifrost_providers(plan_routes, models_by_id),
+            "session_service_override": BIFROST_SERVICE_OVERRIDE,
+        }
     else:
         extra = {}
     recipe = _recipe(store_root, name, record, plan_node, device, models, extra)
@@ -173,6 +181,8 @@ def _service_bundle(
         "config": config_path,
         "argv": argv,
     }
+    if component == "bifrost":
+        entry["service_override"] = BIFROST_SERVICE_OVERRIDE
     return entry, files
 
 

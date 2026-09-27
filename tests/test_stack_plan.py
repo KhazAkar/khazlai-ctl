@@ -313,10 +313,10 @@ class ValidFixtureTests(unittest.TestCase):
         self.assertEqual(
             report["blockers"],
             [
-                "service_rendering_and_apply_not_implemented",
+                "session_apply_unqualified_on_live_host",
                 "prerequisite_and_payload_acquisition_not_implemented",
                 "model_gpu_gateway_qualification_not_implemented",
-                "activation_rollback_not_implemented",
+                "persistent_activation_not_implemented",
                 "admission_controller_not_implemented:worker",
             ],
         )

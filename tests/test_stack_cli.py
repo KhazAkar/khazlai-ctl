@@ -82,7 +82,7 @@ class PlanStackCliTests(unittest.TestCase):
             self.assertIn("worker-admission", text)
             self.assertIn("http://127.0.0.1:19005", text)
             self.assertIn("assistant", text)
-            self.assertIn("service_rendering_and_apply_not_implemented", text)
+            self.assertIn("session_apply_unqualified_on_live_host", text)
             self.assertIn(
                 "No units written, processes started or deployment authorized",
                 text,

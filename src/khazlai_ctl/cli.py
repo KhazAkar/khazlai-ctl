@@ -3,6 +3,7 @@
 import argparse
 import json
 import platform
+import shlex
 import shutil
 import sys
 import tomllib
@@ -281,6 +282,16 @@ _STORE_OK = {
     "published_configuration",
     "store_verified",
 }
+_LIFECYCLE_OK = {
+    "planned",
+    "preflight_passed",
+    "applied",
+    "rolled_back",
+    "stopped",
+    "recovered",
+    "observed",
+    "logs_read",
+}
 
 
 def _archive_result(report, as_json):
@@ -411,6 +422,145 @@ def _verify_store(args) -> int:
         print(f"khazlai: invalid verify input: {exc}", file=sys.stderr)
         return 2
     return _archive_result(report, args.json)
+
+
+def _lifecycle_args(args, call):
+    report = {
+        "schema_version": 1,
+        "operation": "lifecycle",
+        "status": "interrupted",
+        "name": getattr(args, "name", None),
+        "errors": [],
+    }
+    try:
+        result = call()
+    except KeyboardInterrupt:
+        report["status"] = "interrupted"
+        report["errors"].append({"path": "", "message": "interrupted"})
+        if args.json:
+            print(json.dumps(report, indent=2, sort_keys=True))
+        return 130
+    except (OSError, ValueError, TypeError) as exc:
+        print(f"khazlai: invalid input: {exc}", file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(result, indent=2, sort_keys=True))
+    else:
+        print(f"{result['operation']}: {result['name']} ({result['status']})")
+        if result.get("changed_services"):
+            print("  changed: " + ", ".join(result["changed_services"]))
+        for impact in result.get("availability_impacts", []):
+            print(f"  availability: {impact}")
+        if result.get("outside_scope"):
+            print("  outside requested scope: " + ", ".join(result["outside_scope"]))
+        if result.get("recovery_required"):
+            print(
+                f"  recovery required: preview khazlai recover --name {result['name']}"
+            )
+        if result.get("activation_scope"):
+            print(
+                f"  activation scope: {result['activation_scope']}; "
+                "API/model/GPU qualification not established"
+            )
+        for argv in result.get("commands", []):
+            print("  plan: " + shlex.join(argv))
+        for item in result.get("conditional_commands", []):
+            print(
+                "  conditional: " + item["condition"] + ": " + shlex.join(item["argv"])
+            )
+        for row in result.get("units", []):
+            print(
+                f"  {row['id']}: {row['unit']} "
+                f"{row['load_state']}/{row['active_state']}/{row['sub_state']}"
+                f" owned={row['owned']}"
+            )
+        for error in result["errors"]:
+            print(f"  error: {error['path']}: {error['message']}")
+        for blocker in result["blockers"]:
+            print(f"  blocker: {blocker}")
+        for line in result.get("log", []):
+            print(f"  {line}")
+    if result["status"] in _LIFECYCLE_OK:
+        return 0
+    if result["status"] == "interrupted":
+        return 130
+    return 1
+
+
+def _preflight(args) -> int:
+    from . import lifecycle
+
+    return _lifecycle_args(
+        args,
+        lambda: lifecycle.preflight(_load_document(args.setup), args.store_root),
+    )
+
+
+def _apply(args) -> int:
+    from . import lifecycle
+
+    return _lifecycle_args(
+        args,
+        lambda: lifecycle.apply_stack(
+            _load_document(args.setup),
+            args.store_root,
+            services=args.service or None,
+            execute=args.execute,
+            timeout=args.timeout,
+        ),
+    )
+
+
+def _named_call(args, method):
+    return _lifecycle_args(
+        args,
+        lambda: method(
+            args.name,
+            execute=args.execute,
+            timeout=args.timeout,
+        ),
+    )
+
+
+def _rollback(args) -> int:
+    from . import lifecycle
+
+    return _named_call(args, lifecycle.rollback_stack)
+
+
+def _stop(args) -> int:
+    from . import lifecycle
+
+    return _lifecycle_args(
+        args,
+        lambda: lifecycle.stop_stack(
+            args.name,
+            services=args.service or None,
+            execute=args.execute,
+            timeout=args.timeout,
+        ),
+    )
+
+
+def _recover(args) -> int:
+    from . import lifecycle
+
+    return _named_call(args, lifecycle.recover_stack)
+
+
+def _status(args) -> int:
+    from . import lifecycle
+
+    return _lifecycle_args(args, lambda: lifecycle.stack_status(args.name))
+
+
+def _logs(args) -> int:
+    from . import lifecycle
+
+    return _lifecycle_args(
+        args,
+        lambda: lifecycle.stack_logs(args.name, args.service, lines=args.lines),
+    )
 
 
 def _check_startup(args) -> int:
@@ -604,6 +754,48 @@ def main(argv=None) -> int:
     vst.add_argument("--store-root", required=True)
     vst.add_argument("--json", action="store_true", help="emit machine-readable JSON")
     vst.set_defaults(func=_verify_store)
+    pf = sub.add_parser("preflight", help="read-only host + input checks for the trio")
+    pf.add_argument("--setup", required=True)
+    pf.add_argument("--store-root", required=True)
+    pf.add_argument("--json", action="store_true")
+    pf.set_defaults(func=_preflight)
+    ap = sub.add_parser(
+        "apply", help="apply a published generation to the user session"
+    )
+    ap.add_argument("--setup", required=True)
+    ap.add_argument("--store-root", required=True)
+    ap.add_argument("--service", action="append", default=[])
+    ap.add_argument("--execute", action="store_true")
+    ap.add_argument("--timeout", type=float, default=120)
+    ap.add_argument("--json", action="store_true")
+    ap.set_defaults(func=_apply)
+    for verb, target in (
+        ("rollback", _rollback),
+        ("recover", _recover),
+    ):
+        cmd = sub.add_parser(verb)
+        cmd.add_argument("--name", required=True)
+        cmd.add_argument("--execute", action="store_true")
+        cmd.add_argument("--timeout", type=float, default=120)
+        cmd.add_argument("--json", action="store_true")
+        cmd.set_defaults(func=target)
+    stp = sub.add_parser("stop")
+    stp.add_argument("--name", required=True)
+    stp.add_argument("--service", action="append", default=[])
+    stp.add_argument("--execute", action="store_true")
+    stp.add_argument("--timeout", type=float, default=120)
+    stp.add_argument("--json", action="store_true")
+    stp.set_defaults(func=_stop)
+    st = sub.add_parser("status")
+    st.add_argument("--name", required=True)
+    st.add_argument("--json", action="store_true")
+    st.set_defaults(func=_status)
+    lg = sub.add_parser("logs")
+    lg.add_argument("--name", required=True)
+    lg.add_argument("--service", required=True)
+    lg.add_argument("--lines", type=int, default=100)
+    lg.add_argument("--json", action="store_true")
+    lg.set_defaults(func=_logs)
     args = parser.parse_args(argv)
     return args.func(args)
 

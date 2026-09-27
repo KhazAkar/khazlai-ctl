@@ -56,6 +56,10 @@
   `publish-generation`/`verify-store`: owned configuration-only
   store, `.template` definitions, renameat2 no-replace atomic
   publication, cooperative flock, retained transactions
+- `decisions/014-session-deployment.md` -- `preflight`/`apply`/
+  `rollback`/`stop`/`recover`/`status`/`logs`: user-session-only
+  lifecycle, runtime-dir session state + pending journal,
+  no-replace generations, fake-manager fixture tests
 
 ## Not in this repo
 

@@ -1,0 +1,471 @@
+import copy
+import json
+import os
+import tempfile
+import unittest
+from contextlib import ExitStack
+from pathlib import Path
+from unittest import mock
+
+from test_generation import svc
+from test_lifecycle import FakeManager, fixture, patched
+
+from khazlai_ctl import generation_stage, generation_store, host, lifecycle
+
+
+class LifecycleRegressionTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.base = Path(temporary.name)
+        self.fx = fixture(temporary.name)
+        self.setup, self.store, _, self.runtime = self.fx
+        self.manager = FakeManager(self.runtime)
+        patches = ExitStack()
+        self.addCleanup(patches.close)
+        for patcher in patched(self.fx, self.manager):
+            patches.enter_context(patcher)
+        self.root = self.runtime / "khazlai" / "example"
+
+    def apply(self, setup=None, **kwargs):
+        return lifecycle.apply_stack(
+            setup or self.setup, self.store, execute=True, **kwargs
+        )
+
+    def candidate(self):
+        candidate = copy.deepcopy(self.setup)
+        svc(candidate, "worker")["settings"]["models"]["chat"]["context_size"] = 8192
+        stage = str(self.base / "candidate")
+        generation_stage.stage_generation(candidate, self.store, stage, execute=True)
+        generation_store.publish_generation(candidate, self.store, stage, execute=True)
+        return candidate
+
+    def mutations(self):
+        return [
+            command
+            for command in self.manager.commands
+            if command[:2] == ["systemctl", "--user"]
+            and command[2] in {"start", "stop", "cancel", "daemon-reload"}
+        ]
+
+    def test_scoped_update_keeps_other_inactive_services_stopped(self):
+        self.assertEqual(self.apply()["status"], "applied")
+        lifecycle.stop_stack("example", services=["image-service"], execute=True)
+        self.manager.commands.clear()
+        report = self.apply(self.candidate(), services=["worker"])
+        self.assertEqual(report["status"], "applied", report)
+        self.assertNotIn(
+            ["systemctl", "--user", "start", "khazlai-example.image-service.service"],
+            self.mutations(),
+        )
+        self.assertEqual(
+            self.manager.units["khazlai-example.image-service.service"]["ActiveState"],
+            "inactive",
+        )
+
+    def test_scoped_noop_does_not_resume_other_services(self):
+        self.apply()
+        lifecycle.stop_stack("example", services=["image-service"], execute=True)
+        self.manager.commands.clear()
+        report = self.apply(services=["worker"])
+        self.assertEqual(report["status"], "applied", report)
+        self.assertEqual(self.mutations(), [])
+        self.assertFalse(report["writes_files"])
+
+    def test_resume_same_generation_preserves_previous(self):
+        self.apply()
+        candidate = self.candidate()
+        self.apply(candidate)
+        previous = os.readlink(self.root / ".previous")
+        lifecycle.stop_stack("example", services=["worker"], execute=True)
+        report = self.apply(candidate, services=["worker"])
+        self.assertEqual(report["status"], "applied", report)
+        self.assertEqual(os.readlink(self.root / ".previous"), previous)
+
+    def test_session_definition_drift_blocks_all_operations(self):
+        self.apply()
+        definition = self.root / ".current" / "khazlai-example.worker.service"
+        definition.write_text("unmanaged replacement\n")
+        for call in (
+            lambda: self.apply(),
+            lambda: lifecycle.stop_stack("example", execute=True),
+            lambda: lifecycle.stack_status("example"),
+            lambda: lifecycle.preflight(self.setup, self.store),
+        ):
+            with self.subTest(call=call):
+                self.manager.commands.clear()
+                report = call()
+                self.assertEqual(report["status"], "failed", report)
+                self.assertEqual(self.mutations(), [])
+
+    def test_failed_recovery_retains_journal_and_reports_it(self):
+        self.apply()
+        candidate = self.candidate()
+        original_verify = lifecycle.verify_store
+        attempts = []
+
+        def manager(argv, **kwargs):
+            if argv[:3] == ["systemctl", "--user", "start"]:
+                attempts.append(argv)
+                raise host.HostError("injected start failure")
+            return self.manager(argv, **kwargs)
+
+        def verify(setup, store):
+            if (
+                attempts
+                and svc(setup, "worker")["settings"]["models"]["chat"]["context_size"]
+                == 4096
+            ):
+                return {"status": "failed"}
+            return original_verify(setup, store)
+
+        with (
+            mock.patch.object(host, "capture", manager),
+            mock.patch.object(lifecycle, "verify_store", verify),
+        ):
+            report = self.apply(candidate)
+        self.assertEqual(report["status"], "failed", report)
+        self.assertTrue(report["recovery_required"])
+        self.assertTrue((self.root / "pending.json").exists())
+        self.assertEqual(len(attempts), 1)
+
+    def test_malformed_generation_is_structured_failure(self):
+        self.apply()
+        (self.root / ".current" / "record.json").write_text("{")
+        report = lifecycle.stack_status("example")
+        self.assertEqual(report["status"], "failed")
+
+    def test_device_selector_change_requires_new_stack(self):
+        self.apply()
+        candidate = copy.deepcopy(self.setup)
+        device = next(d for d in candidate["devices"] if d["backend"] != "cpu")
+        device["selector"] = "1" if device["selector"] != "1" else "2"
+        stage = str(self.base / "device-stage")
+        generation_stage.stage_generation(candidate, self.store, stage, execute=True)
+        generation_store.publish_generation(candidate, self.store, stage, execute=True)
+        self.manager.commands.clear()
+        report = self.apply(candidate)
+        self.assertEqual(report["status"], "blocked", report)
+        self.assertEqual(self.mutations(), [])
+
+    def test_failed_first_apply_stops_already_started_services(self):
+        started = []
+
+        def manager(argv, **kwargs):
+            if argv[:3] == ["systemctl", "--user", "start"]:
+                if started:
+                    raise host.HostError("injected second start failure")
+                started.append(argv[3])
+            return self.manager(argv, **kwargs)
+
+        with mock.patch.object(host, "capture", manager):
+            report = self.apply()
+        self.assertEqual(report["status"], "failed", report)
+        self.assertFalse(report["recovery_required"], report)
+        self.assertFalse(
+            any(u["ActiveState"] == "active" for u in self.manager.units.values())
+        )
+        self.assertFalse((self.root / "pending.json").exists())
+
+    def test_pending_unknown_service_cannot_be_cleared(self):
+        self.apply()
+        current = os.readlink(self.root / ".current").split("/")[-1]
+        pending = {
+            "kind": "khazlai_pending",
+            "schema_version": 1,
+            "old": current,
+            "old_previous": None,
+            "new": current,
+            "touched": ["foreign"],
+            "prior_active": [],
+            "new_links": [],
+        }
+        path = self.root / "pending.json"
+        path.write_text(json.dumps(pending))
+        path.chmod(0o600)
+        self.manager.commands.clear()
+        report = lifecycle.recover_stack("example", execute=True)
+        self.assertEqual(report["status"], "failed", report)
+        self.assertTrue(path.exists())
+        self.assertEqual(self.mutations(), [])
+
+    def test_candidate_preflight_recognizes_current_generation(self):
+        self.apply()
+        report = lifecycle.preflight(self.candidate(), self.store)
+        self.assertEqual(report["status"], "preflight_passed", report)
+
+    def test_foreign_target_is_not_shadowed(self):
+        self.manager.units["khazlai-example.target"] = {
+            **self.manager._props("unused"),
+            "LoadState": "loaded",
+            "FragmentPath": "/etc/systemd/user/khazlai-example.target",
+        }
+        report = self.apply()
+        self.assertEqual(report["status"], "failed", report)
+        self.assertEqual(self.mutations(), [])
+
+    def test_foreign_scratch_directory_is_not_adopted(self):
+        scratch = self.runtime / "khazlai-example.worker"
+        scratch.mkdir(mode=0o700)
+        sentinel = scratch / "unmanaged"
+        sentinel.write_text("preserve")
+        report = self.apply()
+        self.assertEqual(report["status"], "failed", report)
+        self.assertEqual(sentinel.read_text(), "preserve")
+        self.assertEqual(self.mutations(), [])
+
+    def test_gateway_start_requires_scope_for_inactive_dependencies(self):
+        self.apply()
+        lifecycle.stop_stack("example", services=["worker", "gateway"], execute=True)
+        self.manager.commands.clear()
+        report = self.apply(services=["gateway"])
+        self.assertEqual(report["status"], "blocked", report)
+        self.assertIn("worker", report["outside_scope"])
+        self.assertEqual(self.mutations(), [])
+
+    def test_gateway_foreign_container_is_never_stopped(self):
+        self.apply()
+        foreign = {"id": "cd" * 32, "conmon": 999}
+        self.manager.containers["khazlai-example.gateway"] = foreign.copy()
+        self.manager.commands.clear()
+        report = lifecycle.stop_stack("example", services=["gateway"], execute=True)
+        self.assertEqual(report["status"], "failed", report)
+        self.assertEqual(self.mutations(), [])
+        self.assertEqual(self.manager.containers["khazlai-example.gateway"], foreign)
+
+    def test_gateway_safety_override_is_required_before_start(self):
+        reload_manager = self.manager._reload
+
+        def unsafe_reload():
+            reload_manager()
+            gateway = self.manager.units["khazlai-example.gateway.service"]
+            gateway["ExecStopPost"] = "unsafe removal by name"
+
+        with mock.patch.object(self.manager, "_reload", unsafe_reload):
+            report = self.apply()
+        self.assertEqual(report["status"], "failed", report)
+        self.assertTrue(report["recovery_required"])
+        self.assertFalse(any(command[2] == "start" for command in self.mutations()))
+
+    def test_repeated_busy_lock_does_not_leak_descriptors(self):
+        self.apply()
+        before = set(os.listdir("/proc/self/fd"))
+        with lifecycle.locked_session("example"):
+            held = set(os.listdir("/proc/self/fd"))
+            for _ in range(3):
+                self.assertEqual(self.apply()["status"], "blocked")
+                self.assertEqual(set(os.listdir("/proc/self/fd")), held)
+        self.assertEqual(set(os.listdir("/proc/self/fd")), before)
+
+    def test_session_replacement_blocks_mutation(self):
+        original = lifecycle._host_gates
+
+        def replace(*args):
+            original(*args)
+            self.root.rename(self.root.with_name("displaced"))
+            self.root.mkdir(mode=0o700)
+            (self.root / "foreign").write_text("preserve")
+
+        with mock.patch.object(lifecycle, "_host_gates", replace):
+            report = self.apply()
+        self.assertEqual(report["status"], "failed", report)
+        self.assertEqual(self.mutations(), [])
+        self.assertEqual((self.root / "foreign").read_text(), "preserve")
+
+    def test_interrupted_first_registration_is_recoverable(self):
+        real_symlink = os.symlink
+        fired = []
+
+        def interrupt(target, link, **kwargs):
+            result = real_symlink(target, link, **kwargs)
+            if link.endswith(".container") and not fired:
+                fired.append(link)
+                raise KeyboardInterrupt
+            return result
+
+        with mock.patch.object(os, "symlink", interrupt):
+            report = self.apply()
+        self.assertEqual(report["status"], "interrupted", report)
+        self.assertTrue(report["recovery_required"])
+        recovered = lifecycle.recover_stack("example", execute=True)
+        self.assertEqual(recovered["status"], "recovered", recovered)
+        self.assertFalse((self.root / "pending.json").exists())
+
+    def test_interrupted_temporary_selection_is_recoverable(self):
+        real_symlink = os.symlink
+        fired = []
+
+        def interrupt(target, link, **kwargs):
+            result = real_symlink(target, link, **kwargs)
+            if link == ".current-new" and not fired:
+                fired.append(link)
+                raise KeyboardInterrupt
+            return result
+
+        with mock.patch.object(os, "symlink", interrupt):
+            report = self.apply()
+        self.assertEqual(report["status"], "interrupted", report)
+        recovered = lifecycle.recover_stack("example", execute=True)
+        self.assertEqual(recovered["status"], "recovered", recovered)
+        self.assertFalse((self.root / ".current-new").is_symlink())
+        self.assertFalse((self.root / "pending.json").exists())
+
+    def test_update_failure_boundaries_restore_running_selection(self):
+        for phase in (
+            "links",
+            "stop",
+            "current",
+            "reload",
+            "start",
+            "previous",
+            "clear",
+        ):
+            with (
+                self.subTest(phase=phase),
+                tempfile.TemporaryDirectory() as temporary,
+                ExitStack() as patches,
+            ):
+                setup, store, _, runtime = fx = fixture(temporary)
+                manager = FakeManager(runtime)
+                for patcher in patched(fx, manager):
+                    patches.enter_context(patcher)
+                first = lifecycle.apply_stack(setup, store, execute=True)
+                self.assertEqual(first["status"], "applied", first)
+                candidate = copy.deepcopy(setup)
+                svc(candidate, "worker")["settings"]["models"]["chat"][
+                    "context_size"
+                ] = 8192
+                stage = str(Path(temporary) / "updated")
+                generation_stage.stage_generation(candidate, store, stage, execute=True)
+                generation_store.publish_generation(
+                    candidate, store, stage, execute=True
+                )
+                fired = []
+                real_manager = manager
+                real_switch = lifecycle.session.switch_selection
+                real_links = lifecycle.session.create_links
+                real_clear = lifecycle.session.clear_pending
+
+                def fail_once(name, phase=phase, fired=fired):
+                    if phase == name and not fired:
+                        fired.append(name)
+                        raise OSError(f"injected {name}")
+
+                def manager_call(argv, _real=real_manager, _fail=fail_once, **kwargs):
+                    result = _real(argv, **kwargs)
+                    if argv[:2] == ["systemctl", "--user"]:
+                        _fail("reload" if argv[2] == "daemon-reload" else argv[2])
+                    return result
+
+                def switch(
+                    root_fd,
+                    link,
+                    generation,
+                    _real=real_switch,
+                    _fail=fail_once,
+                ):
+                    result = _real(root_fd, link, generation)
+                    _fail(link.lstrip("."))
+                    return result
+
+                def links(*args, _real=real_links, _fail=fail_once):
+                    result = _real(*args)
+                    _fail("links")
+                    return result
+
+                def clear(*args, _real=real_clear, _fail=fail_once):
+                    _fail("clear")
+                    return _real(*args)
+
+                with (
+                    mock.patch.object(host, "capture", manager_call),
+                    mock.patch.object(lifecycle.session, "switch_selection", switch),
+                    mock.patch.object(lifecycle.session, "create_links", links),
+                    mock.patch.object(lifecycle.session, "clear_pending", clear),
+                ):
+                    report = lifecycle.apply_stack(candidate, store, execute=True)
+                self.assertTrue(fired)
+                self.assertEqual(report["status"], "failed", report)
+                if report["recovery_required"]:
+                    recovered = lifecycle.recover_stack("example", execute=True)
+                    self.assertEqual(recovered["status"], "recovered", recovered)
+                root = runtime / "khazlai" / "example"
+                self.assertEqual(
+                    os.readlink(root / ".current"),
+                    "generations/" + first["generation_id"],
+                )
+                self.assertFalse((root / "pending.json").exists())
+                self.assertTrue(
+                    all(
+                        unit["ActiveState"] == "active"
+                        for name, unit in manager.units.items()
+                        if name.endswith(".service")
+                    )
+                )
+
+    def test_recover_rechecks_raw_quadlet_conflicts(self):
+        real_manager = self.manager
+
+        def interrupt(argv, **kwargs):
+            if argv[:3] == ["systemctl", "--user", "daemon-reload"]:
+                raise KeyboardInterrupt
+            return real_manager(argv, **kwargs)
+
+        with mock.patch.object(host, "capture", interrupt):
+            report = self.apply()
+        self.assertEqual(report["status"], "interrupted", report)
+        self.assertTrue((self.root / "pending.json").exists())
+        (self.runtime / "containers" / "systemd" / "container.d").mkdir(parents=True)
+        self.manager.commands.clear()
+        report = lifecycle.recover_stack("example", execute=True)
+        self.assertEqual(report["status"], "failed", report)
+        self.assertTrue((self.root / "pending.json").exists())
+        self.assertEqual(self.mutations(), [])
+
+    def test_recovery_cancels_and_restarts_activating_gateway(self):
+        self.apply()
+        gen = os.readlink(self.root / ".current").split("/")[-1]
+        gateway = self.manager.units["khazlai-example.gateway.service"]
+        container = self.manager.containers["khazlai-example.gateway"]
+        self.assertEqual(container["conmon"], int(gateway["MainPID"]))
+        gateway["ActiveState"] = "activating"
+        gateway["SubState"] = "start"
+        gateway["Job"] = "777"
+        pending = {
+            "kind": "khazlai_pending",
+            "schema_version": 1,
+            "old": gen,
+            "old_previous": None,
+            "new": gen,
+            "touched": ["gateway"],
+            "prior_active": ["gateway"],
+            "new_links": [],
+        }
+        pending_path = self.root / "pending.json"
+        pending_path.write_text(json.dumps(pending))
+        pending_path.chmod(0o600)
+        self.manager.commands.clear()
+        report = lifecycle.recover_stack("example", execute=True)
+        self.assertEqual(report["status"], "recovered", report)
+        mutations = self.mutations()
+        self.assertIn(["systemctl", "--user", "cancel", "777"], mutations)
+        self.assertIn(
+            [
+                "systemctl",
+                "--user",
+                "stop",
+                "khazlai-example.gateway.service",
+            ],
+            mutations,
+        )
+        self.assertIn(
+            [
+                "systemctl",
+                "--user",
+                "start",
+                "khazlai-example.gateway.service",
+            ],
+            mutations,
+        )
+        self.assertFalse(pending_path.exists())
+        self.assertEqual(gateway["ActiveState"], "active")

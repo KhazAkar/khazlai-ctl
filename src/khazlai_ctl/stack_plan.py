@@ -302,10 +302,10 @@ def _warnings(entries, route_records):
 
 def _blockers(records):
     blockers = [
-        "service_rendering_and_apply_not_implemented",
+        "session_apply_unqualified_on_live_host",
         "prerequisite_and_payload_acquisition_not_implemented",
         "model_gpu_gateway_qualification_not_implemented",
-        "activation_rollback_not_implemented",
+        "persistent_activation_not_implemented",
     ]
     for worker in sorted(
         record["id"] for record in records if record["admission"]["required"]

@@ -105,10 +105,10 @@ class GeneratedBundleTests(unittest.TestCase):
         self.assertFalse(report["runtime_verified"])
         self.assertFalse(report["deployment_ready"])
         for blocker in (
-            "service_apply_not_implemented",
+            "session_apply_unqualified_on_live_host",
             "host_and_payload_verification_required",
             "model_gpu_gateway_qualification_not_implemented",
-            "activation_rollback_not_implemented",
+            "persistent_activation_not_implemented",
         ):
             self.assertIn(blocker, report["blockers"])
         self.assertTrue(report["generation_id"])
@@ -241,7 +241,9 @@ class GeneratedBundleTests(unittest.TestCase):
         self.assertIn('Environment="LOG_LEVEL=warn"', unit)
         self.assertIn('EnvironmentFile="/srv/example/secrets/gateway.env"', unit)
         self.assertIn('Mount="type=bind,source=', unit)
-        self.assertIn(',destination=/app/data/config.json,readonly"', unit)
+        self.assertIn(
+            ',destination=/app/data/config.json,readonly,relabel=shared"', unit
+        )
         self.assertIn("Wants=khazlai-example.image-service.service", unit)
         self.assertIn("After=", unit)
         config = json.loads(file_at(report, gateway["config"])["content"])
@@ -772,7 +774,11 @@ class OfflineToolValidationTests(unittest.TestCase):
             output = result.stdout.decode(errors="replace")
             self.assertEqual(result.returncode, 0, output)
             self.assertIn("khazlai-example.gateway.service", output)
-            exec_lines = [line for line in output.splitlines() if "podman run" in line]
+            exec_lines = [
+                line
+                for line in output.splitlines()
+                if line.startswith("ExecStart=") and "podman" in line
+            ]
             self.assertEqual(len(exec_lines), 1)
             for env_file in (
                 "/srv/secret dir/a.env",
@@ -793,9 +799,23 @@ class OfflineToolValidationTests(unittest.TestCase):
                 exec_lines[0],
             )
             self.assertIn(
-                'destination=/app/data/config.json,readonly"',
+                'destination=/app/data/config.json,readonly,relabel=shared"',
                 exec_lines[0],
             )
+            self.assertIn("--replace ", exec_lines[0])
+            self.assertIn(
+                "--replace=false registry.example.invalid/",
+                exec_lines[0],
+            )
+            self.assertIn(" --remote=false ", " " + exec_lines[0] + " ")
+            for line in output.splitlines():
+                if line.startswith("Exec") and "podman " in line:
+                    self.assertIn("--remote=false", line, line)
+            self.assertIn(
+                "UnsetEnvironment=CONTAINER_HOST CONTAINER_CONNECTION",
+                output,
+            )
+            self.assertNotIn("--cidfile", output)
 
 
 class AdrExampleTests(unittest.TestCase):
@@ -1227,6 +1247,28 @@ class KindCoverageTests(unittest.TestCase):
                 node(base, sid)["revision"],
                 node(report, sid)["revision"],
             )
+
+
+class RendererVersionTests(unittest.TestCase):
+    def test_bifrost_v2_changes_only_gateway_revision(self):
+        from unittest import mock
+
+        from khazlai_ctl import generation as gen_module
+
+        setup = setup_profile()
+        current = generation.generate_stack(setup, "/srv/store")
+        with mock.patch.dict(gen_module.RENDERER_VERSIONS, {"bifrost": 1}):
+            old = generation.generate_stack(setup, "/srv/store")
+        gw_new = next(s for s in current["services"] if s["id"] == "gateway")
+        gw_old = next(s for s in old["services"] if s["id"] == "gateway")
+        self.assertNotEqual(gw_new["revision"], gw_old["revision"])
+        self.assertNotEqual(current["generation_id"], old["generation_id"])
+        for sid in ("worker", "image-service"):
+            self.assertEqual(
+                next(s["revision"] for s in current["services"] if s["id"] == sid),
+                next(s["revision"] for s in old["services"] if s["id"] == sid),
+            )
+        self.assertEqual(gen_module.RENDERER_VERSIONS["bifrost"], 2)
 
 
 if __name__ == "__main__":

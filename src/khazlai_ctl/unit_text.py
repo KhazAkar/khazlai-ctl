@@ -1,5 +1,9 @@
 import json
 
+BIFROST_SERVICE_OVERRIDE = (
+    "[Service]\nExecStop=\nExecStopPost=\nKillMode=control-group\n"
+)
+
 
 def quote_unit_arg(value):
     return json.dumps(str(value), ensure_ascii=False)
@@ -78,6 +82,8 @@ def bifrost_container(
         "NoNewPrivileges=true",
         "UserNS=keep-id",
         "PodmanArgs=--image-volume=ignore",
+        "PodmanArgs=--replace=false",
+        "GlobalArgs=--remote=false",
         'Environment="APP_DIR=/app/data"',
         f'Environment="APP_HOST={listen["host"]}"',
         f'Environment="APP_PORT={listen["port"]}"',
@@ -88,11 +94,12 @@ def bifrost_container(
     lines.append(
         'Mount="type=bind,source='
         + config_path
-        + ',destination=/app/data/config.json,readonly"'
+        + ',destination=/app/data/config.json,readonly,relabel=shared"'
     )
     lines += [
         "",
         "[Service]",
+        "UnsetEnvironment=CONTAINER_HOST CONTAINER_CONNECTION",
         "Restart=on-failure",
         "RestartSec=5s",
     ]
