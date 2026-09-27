@@ -43,6 +43,10 @@ stack on Linux hosts. Migration and generalization are incomplete.
   `staged_verified` with a caller-supplied artifact manifest;
   observed output hashes are never trusted pins.
   `runtime_verified`/`promotes` always false; no cleanup/resume.
+- `generate` implemented: validated `local_ai_setup` renders
+  backend config + unit text as a preview bundle with stable
+  per-service revisions; llama.cpp/FLUX.2-sd.cpp/Bifrost only;
+  never writes or applies.
 - `plan-stack` implemented (`src/khazlai_ctl/stack_schema.py`,
   `stack_plan.py`, `stack_changes.py`, `cli.py`): strict
   `local_ai_stack` profile validation (standalone mode only) plus
@@ -128,8 +132,8 @@ Remaining acceptance blockers:
   roles, paths, ports, GPU placement, models, services, routes and
   external secret references; no embedded fleet-specific defaults.
   Implemented as strict profile validation plus pure read-only
-  planning (`plan-stack`); unit rendering and deployment apply
-  remain unimplemented.
+  planning (`plan-stack`); units now render preview-only
+  (`generate`, ADR 011); apply remains unimplemented.
 - [ ] Host/ROCm/runtime readiness checks and an explicit way to
   adopt supported existing prerequisites or provision missing
   ones, without requiring a destructive rebuild of the host.
@@ -154,11 +158,10 @@ Remaining acceptance blockers:
   secrets/weights handling, cutover prerequisites, observable
   failures and an intact old deployment until cutover is approved.
 
-Next integration slice: the versioned intent + resolved-generation
-contract, then deterministic backend configuration and unit
-generation (ADR 009) - not hand-validated vendor files as the
-primary path. Reuse systemd/Podman and existing gates; do not
-build a resident manager.
+Next integration slice: versioned intent/resolved-generation
+contract toward guided setup, then lifecycle apply, update and
+rollback of generated revisions (ADR 009/011); do not build a
+resident manager.
 
 
 ## Migration inventory

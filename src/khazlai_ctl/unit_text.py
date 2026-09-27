@@ -1,0 +1,112 @@
+import json
+
+
+def quote_unit_arg(value):
+    return json.dumps(str(value), ensure_ascii=False)
+
+
+def _unit_header(stack, node_id, dependencies):
+    lines = [
+        "[Unit]",
+        f"Description=KhazLAI {stack} / {node_id}",
+        f"PartOf=khazlai-{stack}.target",
+    ]
+    if dependencies:
+        names = " ".join(f"khazlai-{stack}.{dep}.service" for dep in dependencies)
+        lines.append(f"Wants={names}")
+        lines.append(f"After={names}")
+    return lines
+
+
+def _exec_env(stack, node_id, device, library_path, llama):
+    env = {
+        "PATH": "/usr/bin:/bin",
+        "HOME": f"%t/khazlai-{stack}.{node_id}",
+        "XDG_CONFIG_HOME": f"%t/khazlai-{stack}.{node_id}/config",
+        "LD_LIBRARY_PATH": ":".join(library_path),
+    }
+    if llama:
+        env["LLAMA_CACHE"] = f"%t/khazlai-{stack}.{node_id}/cache"
+    if device["backend"] == "hip":
+        env["ROCR_VISIBLE_DEVICES"] = str(device["selector"])
+        env["HIP_VISIBLE_DEVICES"] = "0"
+    elif device["backend"] == "vulkan":
+        env["GGML_VK_VISIBLE_DEVICES"] = str(device["selector"])
+    return env
+
+
+def native_unit(stack, node_id, dependencies, device, library_path, argv, llama):
+    lines = _unit_header(stack, node_id, dependencies)
+    lines += [
+        "",
+        "[Service]",
+        "Type=exec",
+        "WorkingDirectory=/",
+        f"RuntimeDirectory=khazlai-{stack}.{node_id}",
+        "RuntimeDirectoryMode=0700",
+        "UMask=0077",
+        "NoNewPrivileges=yes",
+        "PrivateUsers=yes",
+    ]
+    if llama:
+        lines.append("InaccessiblePaths=-/etc/llama.cpp")
+    if device["id"] == "cpu":
+        lines.append("PrivateDevices=yes")
+    env = _exec_env(stack, node_id, device, library_path, llama)
+    args = (
+        ["/usr/bin/env", quote_unit_arg("-i")]
+        + [quote_unit_arg(f"{key}={value}") for key, value in sorted(env.items())]
+        + [quote_unit_arg(arg) for arg in argv]
+    )
+    lines.append("ExecStart=:" + " ".join(args))
+    lines += ["Restart=on-failure", "RestartSec=5s"]
+    return "\n".join(lines) + "\n"
+
+
+def bifrost_container(
+    stack, node_id, dependencies, image, listen, environment_files, config_path
+):
+    lines = _unit_header(stack, node_id, dependencies)
+    lines += [
+        "",
+        "[Container]",
+        f"Image={image}",
+        f"ContainerName=khazlai-{stack}.{node_id}",
+        "Network=host",
+        "Pull=never",
+        "ReadOnly=true",
+        "NoNewPrivileges=true",
+        "UserNS=keep-id",
+        "PodmanArgs=--image-volume=ignore",
+        'Environment="APP_DIR=/app/data"',
+        f'Environment="APP_HOST={listen["host"]}"',
+        f'Environment="APP_PORT={listen["port"]}"',
+        'Environment="LOG_LEVEL=warn"',
+    ]
+    for env_file in environment_files:
+        lines.append(f"EnvironmentFile={quote_unit_arg(env_file)}")
+    lines.append(
+        'Mount="type=bind,source='
+        + config_path
+        + ',destination=/app/data/config.json,readonly"'
+    )
+    lines += [
+        "",
+        "[Service]",
+        "Restart=on-failure",
+        "RestartSec=5s",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def stack_target(stack, unit_names):
+    names = " ".join(sorted(unit_names))
+    return (
+        "[Unit]\n"
+        f"Description=KhazLAI {stack}\n"
+        f"Wants={names}\n"
+        f"After={names}\n"
+        "\n"
+        "[Install]\n"
+        "WantedBy=default.target\n"
+    )

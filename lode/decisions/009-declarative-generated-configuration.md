@@ -1,7 +1,9 @@
 # 009 - Declarative ownership with generated configuration
 
-Status: accepted design; guided setup and generation are not yet
-implemented. Clarifies ADR 001 and the future use of ADR 008.
+Status: accepted design; guided setup is not implemented, but
+pure text generation of backend configuration and units now
+exists (ADR 011). Clarifies ADR 001 and the future use of
+ADR 008.
 
 ## Context
 

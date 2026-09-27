@@ -77,6 +77,10 @@ class LazyImportTests(unittest.TestCase):
             stack.write_text(json.dumps(stack_profile()))
             stack_old = Path(tmp) / "stack-old.json"
             stack_old.write_text(json.dumps(stack_profile()))
+            from test_generation import setup_profile
+
+            setup_file = Path(tmp) / "setup.json"
+            setup_file.write_text(json.dumps(setup_profile()))
             for args in (
                 [
                     "plan",
@@ -104,6 +108,13 @@ class LazyImportTests(unittest.TestCase):
                     str(stack),
                     "--service",
                     "worker",
+                ],
+                [
+                    "generate",
+                    "--setup",
+                    str(setup_file),
+                    "--store-root",
+                    str(Path(tmp) / "store"),
                 ],
             ):
                 with self.subTest(command=args[0]):

@@ -37,13 +37,17 @@
   deployment planning (units, graph, routes); never renders or
   executes
 - `decisions/009-declarative-generated-configuration.md` --
-  accepted design only: ctl declaratively owns and generates all
-  managed configuration/units from user choices plus probing;
-  not yet implemented
+  ctl declaratively owns all managed configuration/units from
+  user choices plus probing; preview generation implemented
+  (ADR 011), guided resolution not yet
 - `decisions/010-scoped-stack-change-previews.md` -- `khazlai
   compare`: read-only declared-settings comparison between two
   stack profiles with per-service scope and availability impacts;
   never executes
+- `decisions/011-generated-configuration-contract.md` --
+  `khazlai generate`: pure preview rendering of backend configs
+  and systemd/Quadlet units with stable per-service revisions;
+  preview only, never writes
 
 ## Not in this repo
 

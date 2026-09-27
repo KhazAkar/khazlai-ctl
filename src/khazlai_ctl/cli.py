@@ -235,6 +235,38 @@ def _plan_stack(args) -> int:
     return 0
 
 
+def _generate(args) -> int:
+    from . import generation
+
+    try:
+        report = generation.generate_stack(_load_document(args.setup), args.store_root)
+    except (OSError, ValueError, TypeError) as exc:
+        print(f"khazlai: invalid generate input: {exc}", file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(report, sort_keys=True))
+        return 0 if report["status"] != "blocked" else 1
+    print(
+        f"Generation: {report['name']} ({report['status']}) "
+        f"store={report['store_root']}"
+    )
+    if report["generation_id"]:
+        print(f"  generation: {report['generation_id']}")
+    for service in report["services"]:
+        print(
+            f"  {service['id']}: {service['component']} "
+            f"rev={service['revision'][:12]} {service['unit']}"
+        )
+    for entry in report["files"]:
+        print(f"  file: {entry['path']} ({entry['mode']})")
+    for blocker in report["blockers"]:
+        print(f"  blocker: {blocker}")
+    for limitation in report["limitations"]:
+        print(f"  {limitation}")
+    print("No units written, processes started or deployment authorized")
+    return 0 if report["status"] != "blocked" else 1
+
+
 def _check_startup(args) -> int:
     from . import startup
 
@@ -368,6 +400,14 @@ def main(argv=None) -> int:
         "--json", action="store_true", help="emit machine-readable JSON"
     )
     cmp_cmd.set_defaults(func=_compare)
+    gen = sub.add_parser(
+        "generate",
+        help="preview generated stack configuration and units (read-only)",
+    )
+    gen.add_argument("--setup", required=True)
+    gen.add_argument("--store-root", required=True)
+    gen.add_argument("--json", action="store_true", help="emit machine-readable JSON")
+    gen.set_defaults(func=_generate)
     args = parser.parse_args(argv)
     return args.func(args)
 
