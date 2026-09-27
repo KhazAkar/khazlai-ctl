@@ -8,25 +8,32 @@ import sys
 import tomllib
 from pathlib import Path
 
-from . import doctor, plan
+
+def _load_document(path):
+    document = Path(path)
+    if document.suffix == ".json":
+        return json.loads(document.read_text())
+    if document.suffix == ".toml":
+        return tomllib.loads(document.read_text())
+    raise ValueError(f"unsupported profile extension {document.suffix!r}")
 
 
 def _load_profile(path):
     profile = Path(path)
-    if profile.suffix == ".json":
-        return json.loads(profile.read_text())
-    if profile.suffix == ".toml":
-        manifest = tomllib.loads(profile.read_text())
-        manifest.setdefault("reference_build", None)
-        if manifest.get("channel") == "nightly":
-            source = manifest.get("source")
-            if isinstance(source, dict):
-                source.setdefault("tag", None)
+    manifest = _load_document(profile)
+    if profile.suffix != ".toml":
         return manifest
-    raise ValueError(f"unsupported profile extension {profile.suffix!r}")
+    manifest.setdefault("reference_build", None)
+    if manifest.get("channel") == "nightly":
+        source = manifest.get("source")
+        if isinstance(source, dict):
+            source.setdefault("tag", None)
+    return manifest
 
 
 def _plan(args) -> int:
+    from . import plan
+
     try:
         manifest = _load_profile(args.profile)
         report = plan.build_plan(manifest, args.source_dir, args.build_dir)
@@ -44,7 +51,143 @@ def _plan(args) -> int:
     return 0
 
 
+def _verify_source(args) -> int:
+    from . import verify
+
+    try:
+        manifest = _load_profile(args.profile)
+        report = verify.verify_source(manifest, args.source_dir)
+    except (OSError, ValueError, TypeError) as exc:
+        print(f"khazlai: invalid verification input: {exc}", file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(report, sort_keys=True))
+    else:
+        print(f"Source checkout: {report['status']}")
+        for check in report["checks"]:
+            print(f"{check['name']}: {check['status']} - {check['detail']}")
+        for limitation in report["limitations"]:
+            print(f"Not verified: {limitation}")
+        print("Support status: not evaluated; no build or promotion performed")
+    return 0 if report["status"] == "verified" else 1
+
+
+def _verify_artifacts(args) -> int:
+    from . import artifacts
+
+    try:
+        manifest = _load_document(args.manifest)
+        report = artifacts.verify_artifacts(manifest)
+    except (OSError, ValueError, TypeError) as exc:
+        print(f"khazlai: invalid artifact manifest: {exc}", file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(report, sort_keys=True))
+    else:
+        print(f"Artifact set: {report['status']}")
+        for error in report["errors"]:
+            print(f"{error['path']}: {error['message']}")
+        for limitation in report["limitations"]:
+            print(f"Not verified: {limitation}")
+        print("No runtime verification or promotion performed")
+    return 0 if report["status"] == "verified" else 1
+
+
+def _stage_build(args) -> int:
+    from . import stage
+
+    try:
+        profile = _load_profile(args.profile)
+        expected = (
+            _load_document(args.artifact_manifest) if args.artifact_manifest else None
+        )
+        report = stage.stage_build(
+            profile,
+            args.source_dir,
+            args.stage_dir,
+            artifact_manifest=expected,
+            execute=args.execute,
+            jobs=args.jobs,
+            timeout=args.timeout,
+        )
+    except KeyboardInterrupt:
+        print("khazlai: staging interrupted", file=sys.stderr)
+        return 130
+    except (OSError, ValueError, TypeError) as exc:
+        print(f"khazlai: invalid staging input: {exc}", file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(report, sort_keys=True))
+    else:
+        mode = "execute requested" if report["execute"] else "preview"
+        print(f"Stage: {report['status']} ({mode})")
+        source_check = report["source_verification"]
+        print(f"Source: {source_check['status'] if source_check else 'not checked'}")
+        print(
+            f"Snapshot: {'verified' if report['snapshot_verified'] else 'not verified'}"
+        )
+        artifact = report["artifact_verification"]
+        print(f"Artifacts: {artifact['status'] if artifact else 'not checked'}")
+        for command in report["commands"]:
+            print(
+                f"{command['name']}: rc={command['returncode']} log={command['log_path']}"
+            )
+        for error in report["errors"]:
+            print(f"{error['path']}: {error['message']}")
+        for limitation in report["limitations"]:
+            print(f"Not verified: {limitation}")
+        print("No runtime validation or promotion performed")
+    if report["status"] == "interrupted":
+        return 130
+    return (
+        0
+        if report["status"] in ("planned", "built_unverified", "staged_verified")
+        else 1
+    )
+
+
+def _check_startup(args) -> int:
+    from . import startup
+
+    try:
+        manifest = _load_document(args.manifest)
+        report = startup.check_startup(
+            manifest,
+            args.stage_dir,
+            execute=args.execute,
+            timeout=args.timeout,
+        )
+    except KeyboardInterrupt:
+        print("khazlai: startup check interrupted", file=sys.stderr)
+        return 130
+    except (OSError, ValueError, TypeError) as exc:
+        print(f"khazlai: invalid startup input: {exc}", file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(report, sort_keys=True))
+    else:
+        mode = "execute requested" if report["execute"] else "preview"
+        print(f"Startup: {report['status']} ({mode})")
+        gate = report["artifact_verification"]
+        print(f"Artifacts: {gate['status'] if gate else 'not checked'}")
+        for command in report["commands"]:
+            print(
+                f"{command['name']}: rc={command['returncode']} "
+                f"output={json.dumps(command['output'])}"
+            )
+        for error in report["errors"]:
+            print(f"{error['path']}: {error['message']}")
+        for limitation in report["limitations"]:
+            print(f"Not verified: {limitation}")
+        print("No runtime validation or promotion performed")
+    if report["status"] == "interrupted":
+        return 130
+    return 0 if report["status"] in ("planned", "startup_passed") else 1
+
+
 def _doctor(args) -> int:
+    from . import doctor
+
     try:
         os_release = platform.freedesktop_os_release()
     except OSError as exc:
@@ -74,6 +217,45 @@ def main(argv=None) -> int:
     pln.add_argument("--build-dir", required=True)
     pln.add_argument("--json", action="store_true", help="emit machine-readable JSON")
     pln.set_defaults(func=_plan)
+    src = sub.add_parser(
+        "verify-source", help="verify a pinned local Git checkout without mutation"
+    )
+    src.add_argument("--profile", required=True)
+    src.add_argument("--source-dir", required=True)
+    src.add_argument("--json", action="store_true", help="emit machine-readable JSON")
+    src.set_defaults(func=_verify_source)
+    art = sub.add_parser(
+        "verify-artifacts",
+        help="verify pinned ELF artifacts and static dependency closure",
+    )
+    art.add_argument("--manifest", required=True)
+    art.add_argument("--json", action="store_true", help="emit machine-readable JSON")
+    art.set_defaults(func=_verify_artifacts)
+    stg = sub.add_parser(
+        "stage-build",
+        help="snapshot pinned source into a new stage and optionally build in a sandbox",
+    )
+    stg.add_argument("--profile", required=True)
+    stg.add_argument("--source-dir", required=True)
+    stg.add_argument("--stage-dir", required=True)
+    stg.add_argument("--artifact-manifest")
+    stg.add_argument("--jobs", type=int, default=1)
+    stg.add_argument("--timeout", type=int, default=3600)
+    stg.add_argument("--execute", action="store_true", help="run the sandboxed build")
+    stg.add_argument("--json", action="store_true", help="emit machine-readable JSON")
+    stg.set_defaults(func=_stage_build)
+    chk = sub.add_parser(
+        "check-startup",
+        help="re-verify a stage and optionally run fixed --version checks in a sandbox",
+    )
+    chk.add_argument("--stage-dir", required=True)
+    chk.add_argument("--manifest", required=True)
+    chk.add_argument("--timeout", type=int, default=30)
+    chk.add_argument(
+        "--execute", action="store_true", help="run the sandboxed version checks"
+    )
+    chk.add_argument("--json", action="store_true", help="emit machine-readable JSON")
+    chk.set_defaults(func=_check_startup)
     args = parser.parse_args(argv)
     return args.func(args)
 

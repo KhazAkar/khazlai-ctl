@@ -26,7 +26,7 @@ def _check_keys(name, mapping, allowed):
         raise ValueError(f"{name} keys mismatch")
 
 
-def _validate(manifest):
+def validate_profile(manifest):
     if not isinstance(manifest, dict) or set(manifest) != TOP_KEYS:
         raise ValueError("top-level keys mismatch")
     if (
@@ -78,7 +78,7 @@ def _validate(manifest):
 
 
 def build_plan(manifest: dict, source_dir: str, build_dir: str) -> dict:
-    _validate(manifest)
+    validate_profile(manifest)
     source = posixpath.normpath(source_dir)
     build = posixpath.normpath(build_dir)
     if not source.startswith("/") or not build.startswith("/"):

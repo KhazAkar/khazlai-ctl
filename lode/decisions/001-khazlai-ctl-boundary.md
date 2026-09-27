@@ -23,6 +23,12 @@ khazlai-ctl is an independent, portable installer+updater.
   without mutation.
 - Safe mutations only: stage -> verify -> promote -> rollback;
   no unattended privileged actions.
+- Deployment modes: standalone llama.cpp and stable-diffusion.cpp
+  by default; full LocalAI mode uses LocalAI's own backend and
+  service mechanisms wherever possible, including image generation.
+- Gateway: required for the target stack. Bifrost is the current
+  choice; LiteLLM is a future alternative. This requirement does
+  not make cloud fallback, semantic caching or MCP mandatory.
 - Backends: Podman is packaged first (Quadlet units); a static
   fallback is allowed only where capability checks require it.
   Docker is a distinct adapter, not a Quadlet substitute.
@@ -54,9 +60,13 @@ khazlai-ctl is an independent, portable installer+updater.
 
 ## Explicit non-claims
 
-`doctor` (host facts) and `plan` (read-only argv-only plan)
-exist. Stage, verify, promote, rollback and the updater are not
-implemented. khazlai-ctl has no tested installer on ANY
-operating system; the Fedora ROCm 7.1.1 figure is only the prior
-fleet's measured host baseline, not evidence that ctl works
-there. No host OS is validated.
+`doctor` (host facts), `plan` (read-only argv-only plan),
+`verify-source` (read-only local checkout inspection) and
+`verify-artifacts` (read-only static hash and ELF dependency
+closure) and `stage-build` (isolated opt-in snapshot and
+sandboxed build into a new stage) exist. Runtime verification,
+promotion, rollback and the updater are not implemented.
+khazlai-ctl has no tested installer on ANY operating system; the
+Fedora ROCm 7.1.1 figure is only the prior fleet's measured host
+baseline, not evidence that ctl works there. No host OS is
+validated.

@@ -19,7 +19,10 @@
 - **Dev tools**: `ruff==0.16.9` and `ty==0.0.84` are locked
   project dev dependencies; gates run via `uv run --locked
   ruff ...`, `uv run --locked ty ...` and
-  `uv run --locked python -m unittest ...`.
+  `uv run --locked python -m unittest ...`. Every Python change,
+  tests included, must pass Ruff lint, Ruff format and ty before
+  completion; see `AGENTS.md` for the full working agreement,
+  including the lightweight control-plane constraints.
 - **Host honesty**: a platform is "supported" only after the
   gate checks have passed on that hardware class; baselines are
   measured, not assumed.

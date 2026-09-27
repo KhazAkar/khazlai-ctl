@@ -1,0 +1,98 @@
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from test_verify_source import make_repo
+
+GUARD = """
+import importlib.abc, sys
+BLOCKED = {
+    "elftools",
+    "khazlai_ctl.artifacts",
+    "khazlai_ctl.artifact_manifest",
+    "khazlai_ctl.elf_reader",
+    "khazlai_ctl.stage",
+    "khazlai_ctl.stage_snapshot",
+    "khazlai_ctl.build_sandbox",
+    "khazlai_ctl.startup",
+}
+class Blocker(importlib.abc.MetaPathFinder):
+    def find_spec(self, name, path=None, target=None):
+        if name in BLOCKED or name.startswith("elftools."):
+            raise AssertionError("forbidden import " + name)
+        return None
+sys.meta_path.insert(0, Blocker())
+from khazlai_ctl import cli
+sys.exit(cli.main(sys.argv[1:]))
+"""
+
+
+def guarded_cli(args):
+    return subprocess.run(
+        [sys.executable, "-I", "-c", GUARD, *args],
+        capture_output=True,
+        timeout=60,
+        check=False,
+    )
+
+
+class LazyImportTests(unittest.TestCase):
+    def test_guard_actually_blocks_forbidden_imports(self):
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-c",
+                GUARD.replace(
+                    "cli.main(sys.argv[1:])",
+                    "__import__('khazlai_ctl.artifacts')",
+                ),
+            ],
+            capture_output=True,
+            timeout=60,
+            check=False,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b"forbidden import", result.stderr)
+
+    def test_help_and_doctor_load_no_heavy_modules(self):
+        for args in (["--help"], ["doctor"]):
+            with self.subTest(command=args):
+                result = guarded_cli(args)
+                self.assertEqual(result.returncode, 0, result.stderr.decode())
+
+    def test_plan_and_verify_source_load_no_heavy_modules(self):
+        source, manifest = make_repo(self, channel="nightly", tag=None)
+        with tempfile.TemporaryDirectory() as tmp:
+            profile = Path(tmp) / "profile.json"
+            profile.write_text(json.dumps(manifest))
+            for args in (
+                [
+                    "plan",
+                    "--profile",
+                    str(profile),
+                    "--source-dir",
+                    "/src",
+                    "--build-dir",
+                    "/build",
+                ],
+                [
+                    "verify-source",
+                    "--profile",
+                    str(profile),
+                    "--source-dir",
+                    str(source),
+                ],
+            ):
+                with self.subTest(command=args[0]):
+                    result = guarded_cli(args)
+                    self.assertEqual(result.returncode, 0, result.stderr.decode())
+
+
+if __name__ == "__main__":
+    unittest.main()

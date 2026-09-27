@@ -2,7 +2,8 @@
 
 ## Docs
 
-- `summary.md` -- what the tool is and its invariants
+- `summary.md` -- purpose, invariants, target stack and source
+  migration inventory with implementation gaps
 - `terminology.md` -- doctor/plan/stage/promote/rollback, manifest,
   pinned build, canary, Quadlet
 - `practices.md` -- AMDD/TDD, safety and pinning rules
@@ -18,6 +19,19 @@
 - `decisions/003-toml-and-json-profiles.md` -- `.toml`/`.json`
   suffix dispatch, TOML null normalization, Python >= 3.11 for
   tomllib
+- `decisions/004-readonly-source-verification.md` -- `khazlai
+  verify-source`: read-only pinned checkout verification via
+  bounded local Git inspection; fail-closed, never promotes
+- `decisions/005-readonly-artifact-verification.md` -- `khazlai
+  verify-artifacts`: pinned SHA-256 plus static ELF dependency
+  closure; data-only inspection, never promotes
+- `decisions/006-isolated-stage-build.md` -- `khazlai stage-build`:
+  new-stage pinned snapshot plus opt-in bubblewrap sandboxed
+  build; unverified or statically verified, never promotes
+- `decisions/007-bounded-startup-checks.md` -- `khazlai
+  check-startup`: read-only static gate plus optional fixed
+  `--version` smoke run in the sandbox; lazy CLI imports and
+  bounded streamed output
 
 ## Not in this repo
 

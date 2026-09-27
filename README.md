@@ -23,6 +23,121 @@ arrays, never copyable shell). It never reads a checkout, never
 invokes CMake, and always reports `status: unverified` /
 `promotes: false`.
 
+`verify-source` exists as a read-only checkout inspection
+(`khazlai verify-source --profile PATH --source-dir ABS
+[--json]`): it validates the profile, then runs fixed argv-only
+local Git queries to confirm the worktree root, the pinned HEAD
+commit, the release tag (release profiles only) and a clean
+staged/unstaged/untracked/ignored state. It also hashes tracked
+bytes against the pinned tree, including executable modes and
+symlink text, rather than trusting Git's stat cache. Configured
+content filters, partial clones, sparse checkouts, submodules and
+masked index entries fail closed. It never fetches, writes,
+checks out or promotes: exit 0 verified, 1 failed inspection,
+2 invalid input. Normalized (for example CRLF-converted)
+checkouts may fail; symlink targets are not followed or verified.
+The result is a point-in-time local observation, not upstream
+authentication, artifact verification or host support.
+
+`verify-artifacts` exists as read-only artifact verification
+(`khazlai verify-artifacts --manifest PATH [--json]`). The
+manifest (JSON or TOML, no profile normalization) pins every
+entrypoint, transitive library and interpreter by absolute path
+and SHA-256; ctl hashes each pinned file, parses ELF segments as
+data (DT_NEEDED, DT_SONAME, DT_RUNPATH, PT_INTERP) and resolves
+the static dependency closure under an explicit
+`library_path`-then-`DT_RUNPATH` policy. It never runs ldd, a
+loader or the artifacts themselves. Exit 0 verified, 1 failed
+inspection, 2 invalid manifest.
+
+Every transitive host library and the ELF interpreter must be
+pinned explicitly; there are no implicit host defaults. The TOML
+below is a schematic example, not a runnable manifest:
+
+```toml
+schema_version = 1
+kind = "elf_artifact_set"
+entrypoints = ["/abs/bin/llama-server"]
+library_path = ["/abs/lib"]
+
+[[files]]
+path = "/abs/bin/llama-server"
+sha256 = "<64 lowercase hex>"
+
+[[files]]
+path = "/abs/lib/libggml.so"
+sha256 = "<64 lowercase hex>"
+```
+
+```sh
+uv run --locked khazlai verify-artifacts \
+    --manifest /path/to/artifacts.toml --json
+```
+
+Static verification limits: no loader cache, default directory,
+preload, hardware-capability or `dlopen` resolution; DT_RPATH and
+unknown runpath tokens are rejected; hashes are caller-supplied
+pins, not provenance; nothing is executed, so this is not runtime
+or hardware proof.
+
+`stage-build` exists as the first gated mutation step
+(`khazlai stage-build --profile PATH --source-dir ABS
+--stage-dir NEW_ABS [--artifact-manifest PATH] [--jobs N]
+[--timeout SECONDS] [--execute] [--json]`). The default is a
+read-only preview: profile validation, source verification and
+sandbox argv planning only. `--execute` is explicit opt-in that
+runs the source's own build logic inside a new
+bubblewrap-isolated stage slot: pinned snapshot, unshared
+user/pid/net/ipc/uts namespaces, read-only host `/usr` toolchain,
+clean env, no network, GPU, home or `/opt` exposure. It ends
+`built_unverified`, or `staged_verified` only when a
+caller-supplied artifact manifest pinning both staged
+entrypoints and all linked dependencies passes the static gate.
+Observed output hashes are never trusted pins. Exit 0 on
+planned/built_unverified/staged_verified, 1 on failed, blocked
+or timed-out runs, 2 invalid input, 130 interrupted.
+
+```sh
+uv run --locked khazlai stage-build \
+    --profile /path/to/profile.json \
+    --source-dir /path/to/checked-out-source \
+    --stage-dir /path/to/new-stage-slot --json
+```
+
+Adding `--execute` runs the source-provided build logic inside
+the new sandbox slot; supplying `--artifact-manifest` upgrades
+the result to `staged_verified` when the static gate passes:
+
+```sh
+uv run --locked khazlai stage-build \
+    --profile /path/to/profile.json \
+    --source-dir /path/to/checked-out-source \
+    --stage-dir /path/to/new-stage-slot \
+    --artifact-manifest /path/to/artifacts.toml \
+    --execute --json
+```
+
+`check-startup` re-verifies a caller-supplied artifact manifest
+against an existing stage, then (only with `--execute`) runs the
+two pinned staged binaries' fixed `--version` commands inside the
+same sandbox with the build tree mounted read-only:
+
+```sh
+uv run --locked khazlai check-startup \
+    --stage-dir /path/to/stage-slot \
+    --manifest /path/to/artifacts.toml \
+    --execute --json
+```
+
+This is a bounded smoke check, not runtime qualification: no
+model load, GPU probe or service start. Command modules load
+lazily. Build and startup workload output is streamed under
+per-command byte caps and per-operation deadlines (16MiB builds,
+64KiB startup). See
+`lode/decisions/006-isolated-stage-build.md` and
+`lode/decisions/007-bounded-startup-checks.md` for the full
+contracts.
+
 All Python work is managed exclusively by Astral `uv`
 (Python >= 3.11, locked to 3.12 locally):
 
@@ -34,6 +149,8 @@ uv run --locked khazlai doctor --json
 uv run --locked --project /path/to/khazlai-ctl khazlai plan \
     --profile /path/to/profile.toml \
     --source-dir /abs/source --build-dir /abs/build --json
+uv run --locked khazlai verify-source \
+    --profile /path/to/profile.toml --source-dir /abs/source --json
 ```
 
 Offline flags (`--offline`) apply only when artifacts are
@@ -52,9 +169,11 @@ uv run --locked ty check src tests
 uv run --locked python -m unittest discover -s tests -v
 ```
 
-Stage/verify/promote/rollback and the updater are not
-implemented. Nothing here claims the installer works or that any
-OS is validated.
+Runtime qualification, promotion, rollback and the updater are
+not implemented; `verify-artifacts` is static inspection only and
+`stage-build` is an isolated opt-in build, not an installer.
+Nothing here claims the installer works or that any OS is
+validated.
 
 ## Intended scope (design boundary)
 
@@ -70,6 +189,13 @@ OS is validated.
   are separate artifacts; server binaries and linked libraries
   are hashed; relocatable installs handle loader paths
   explicitly (e.g. `LD_LIBRARY_PATH` when RUNPATH is absolute).
+- Required gateway: Bifrost now, with LiteLLM as a future
+  alternative. A gateway-free stack is not the target.
+- llama.cpp plus a standalone stable-diffusion.cpp
+  (stablediffusion-ggml) image service for FLUX.2 Klein 4B by
+  default; full LocalAI mode uses LocalAI's own backends and
+  service conventions wherever possible, including image
+  generation.
 - Updater stages, validates, promotes and rolls back
   LocalAI/Bifrost/container runtime/llama payloads; it never
   auto-promotes `latest`.
@@ -82,14 +208,17 @@ OS is validated.
   live in this repo.
 
 Project memory lives in `lode/`. See `lode/lode-map.md` for the
-map and `lode/decisions/001-khazlai-ctl-boundary.md` for the
-accepted boundary.
+map, `lode/summary.md` for the target stack and migration inventory,
+and `lode/decisions/001-khazlai-ctl-boundary.md` for the accepted
+boundary. The migration source is `r3xxar/fw16-ai-inference`,
+locally cloned as `local-llm-setup`; fleet-specific data stays there.
 
 ## Next extraction seam
 
-Next: read-only verification of the pinned source checkout and
-artifact loader dependencies, without building or installing;
-keep staging, host changes and promotion behind separate
-explicit gates. OS, paths, flags, services, models and route
-choices belong to caller-supplied profiles, never hardcoded
-here.
+The delivery goal is readiness to migrate the current fleet to ctl.
+That goal is not met yet; `lode/summary.md` tracks the remaining
+acceptance blockers. Next: whole-stack profiles and service
+integration, including required Bifrost, followed by coordinated
+updates/rollback and an approved parallel migration rehearsal.
+Machine-specific values remain in caller-owned profiles, and no
+live cutover is implied by publishing tested checkpoints.

@@ -8,6 +8,9 @@ version = "0.0.1"
 description = "Portable local-LLM fleet installer and updater (KhazLAI Stack)"
 requires-python = ">=3.11"
 license = "Apache-2.0"
+dependencies = [
+    "pyelftools==0.33",
+]
 
 [project.scripts]
 khazlai = "khazlai_ctl.cli:main"
