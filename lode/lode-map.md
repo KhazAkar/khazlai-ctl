@@ -52,6 +52,10 @@
   `stage-generation`/`verify-generation`: inert private archive
   (blob digests, manifest written last) with descriptor-relative
   no-follow verification and opt-in native ELF/pin checks
+- `decisions/013-configuration-store-publication.md` --
+  `publish-generation`/`verify-store`: owned configuration-only
+  store, `.template` definitions, renameat2 no-replace atomic
+  publication, cooperative flock, retained transactions
 
 ## Not in this repo
 

@@ -64,8 +64,8 @@ def mkdir_child(parent_fd, name):
     return fd
 
 
-def write_blob(dir_fd, name, content):
-    fd = os.open(name, _WRITE_FLAGS, 0o600, dir_fd=dir_fd)
+def write_blob(dir_fd, name, content, *, mode=0o600):
+    fd = os.open(name, _WRITE_FLAGS, mode, dir_fd=dir_fd)
     try:
         view = memoryview(content)
         while view:
@@ -73,13 +73,21 @@ def write_blob(dir_fd, name, content):
             if written <= 0:
                 raise ArchiveError("file write made no progress")
             view = view[written:]
-        os.fchmod(fd, 0o600)
+        os.fchmod(fd, mode)
         os.fsync(fd)
     finally:
         os.close(fd)
 
 
-def read_regular(dir_fd, name, *, expected_size=None, max_size=None, private=False):
+def read_regular(
+    dir_fd,
+    name,
+    *,
+    expected_size=None,
+    max_size=None,
+    private=False,
+    owned_mode=None,
+):
     entry = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
     if not stat.S_ISREG(entry.st_mode):
         raise ArchiveError(f"{name} is not a regular file")
@@ -95,6 +103,10 @@ def read_regular(dir_fd, name, *, expected_size=None, max_size=None, private=Fal
         entry.st_uid != os.geteuid() or stat.S_IMODE(entry.st_mode) != 0o600
     ):
         raise ArchiveError(f"{name} is not a private file")
+    if owned_mode is not None and (
+        entry.st_uid != os.geteuid() or stat.S_IMODE(entry.st_mode) != owned_mode
+    ):
+        raise ArchiveError(f"{name} has wrong ownership or mode")
     before = fingerprint(entry)
     fd = os.open(name, _READ_FLAGS, dir_fd=dir_fd)
     try:

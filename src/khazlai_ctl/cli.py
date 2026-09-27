@@ -276,27 +276,50 @@ _ARCHIVE_OK = {
 _ARCHIVE_RC = {
     "interrupted": 130,
 }
+_STORE_OK = {
+    "planned",
+    "published_configuration",
+    "store_verified",
+}
 
 
 def _archive_result(report, as_json):
     print_map = {
         "stage_generation": "Stage",
         "verify_generation": "Verify",
+        "publish_generation": "Publish",
+        "verify_store": "Verify store",
     }
     if as_json:
         print(json.dumps(report, sort_keys=True))
     else:
-        print(
-            f"{print_map[report['operation']]}: {report['stage_dir']} "
-            f"({report['status']})"
-        )
+        is_store = report["operation"] in {"publish_generation", "verify_store"}
+        target = report["store_root"] if is_store else report["stage_dir"]
+        print(f"{print_map[report['operation']]}: {target} ({report['status']})")
+        if is_store:
+            for service in report["services"]:
+                print(f"  {service['id']}: {service['action']} {service['revision']}")
         for entry in report["files"]:
-            print(f"  {entry['path']} -> {entry['blob']}")
-        print(
-            f"  configuration_verified={report['configuration_verified']} "
-            f"native_artifacts_verified={report['native_artifacts_verified']}"
+            stored = entry["stored_path" if is_store else "blob"]
+            print(f"  {entry['path']} -> {stored}")
+        flag_keys = (
+            (
+                "archive_verified",
+                "store_verified",
+                "generation_published",
+                "store_created",
+                "writes_files",
+            )
+            if is_store
+            else (
+                "configuration_verified",
+                "native_artifacts_verified",
+                "stage_created",
+                "writes_files",
+            )
         )
-        for item in report["native_verification"]:
+        print("  " + " ".join(f"{key}={report[key]}" for key in flag_keys))
+        for item in report.get("native_verification", []):
             print(f"  native {item['service']}: {item['status']}")
             for message in item["errors"]:
                 print(f"    error: {message}")
@@ -304,6 +327,9 @@ def _archive_result(report, as_json):
             if artifact is not None:
                 for message in artifact.get("errors", []):
                     print(f"    artifact error: {message}")
+        for key in ("initialization_dir", "transaction_dir"):
+            if report.get(key):
+                print(f"  retained {key}={report[key]}")
         for error in report["errors"]:
             print(f"  error: {error['path']}: {error['message']}")
         for blocker in report["blockers"]:
@@ -313,6 +339,8 @@ def _archive_result(report, as_json):
         print("No units INSTALLED, processes started or deployment authorized")
     if report["status"] in _ARCHIVE_RC:
         return _ARCHIVE_RC[report["status"]]
+    if report["status"] in _STORE_OK:
+        return 0
     return 0 if report["status"] in _ARCHIVE_OK else 1
 
 
@@ -343,6 +371,39 @@ def _verify_generation(args) -> int:
             args.store_root,
             args.stage_dir,
             verify_native=args.verify_native,
+        )
+    except KeyboardInterrupt:
+        return 130
+    except (OSError, ValueError, TypeError) as exc:
+        print(f"khazlai: invalid verify input: {exc}", file=sys.stderr)
+        return 2
+    return _archive_result(report, args.json)
+
+
+def _publish_generation(args) -> int:
+    from . import generation_store
+
+    try:
+        report = generation_store.publish_generation(
+            _load_document(args.setup),
+            args.store_root,
+            args.stage_dir,
+            execute=args.execute,
+        )
+    except KeyboardInterrupt:
+        return 130
+    except (OSError, ValueError, TypeError) as exc:
+        print(f"khazlai: invalid publish input: {exc}", file=sys.stderr)
+        return 2
+    return _archive_result(report, args.json)
+
+
+def _verify_store(args) -> int:
+    from . import generation_store
+
+    try:
+        report = generation_store.verify_store(
+            _load_document(args.setup), args.store_root
         )
     except KeyboardInterrupt:
         return 130
@@ -521,6 +582,28 @@ def main(argv=None) -> int:
     )
     vgn.add_argument("--json", action="store_true", help="emit machine-readable JSON")
     vgn.set_defaults(func=_verify_generation)
+    pub = sub.add_parser(
+        "publish-generation",
+        help="publish a verified generation archive into a configuration store",
+    )
+    pub.add_argument("--setup", required=True)
+    pub.add_argument("--store-root", required=True)
+    pub.add_argument("--stage-dir", required=True)
+    pub.add_argument(
+        "--execute",
+        action="store_true",
+        help="publish the generated configuration",
+    )
+    pub.add_argument("--json", action="store_true", help="emit machine-readable JSON")
+    pub.set_defaults(func=_publish_generation)
+    vst = sub.add_parser(
+        "verify-store",
+        help="read-only verification of a published configuration store",
+    )
+    vst.add_argument("--setup", required=True)
+    vst.add_argument("--store-root", required=True)
+    vst.add_argument("--json", action="store_true", help="emit machine-readable JSON")
+    vst.set_defaults(func=_verify_store)
     args = parser.parse_args(argv)
     return args.func(args)
 

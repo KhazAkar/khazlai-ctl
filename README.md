@@ -1,15 +1,14 @@
 # khazlai-ctl
 
 A small control tool for planning, verifying and building a local
-AI stack on Linux. Home: [gitlab.com/khazlabz/khazlai-ctl](https://gitlab.com/khazlabz/khazlai-ctl).
-License: Apache-2.0.
+AI stack on Linux. Home: [gitlab.com/khazlabz/khazlai-ctl](https://gitlab.com/khazlabz/khazlai-ctl) - Apache-2.0.
 
 **Not yet a migration-ready installer.** The current target is a
 Fedora host with packaged Podman and user-scope systemd services
 in standalone mode: a required Bifrost gateway, a standalone
-stable-diffusion.cpp image service and optional LocalAI utility
-services. Full LocalAI mode, Ubuntu, Docker, static Podman and
-LiteLLM remain unvalidated future targets. Nothing here installs,
+stable-diffusion.cpp image service and optional LocalAI services.
+Full LocalAI mode, Ubuntu, Docker, static Podman and LiteLLM
+remain unvalidated future targets. Nothing here installs,
 promotes or cuts over a stack.
 
 ## Intended setup experience (not implemented yet)
@@ -35,11 +34,11 @@ resolution is not.
 
 ## Start here
 
-All Python work uses `uv` only (Python >= 3.11, locked to 3.12
-here; `uv run --locked` needs cached dependencies offline). Host
-tools are prerequisites, not provisions: Git, Bubblewrap
-(sandboxed builds/startup checks) and a C toolchain plus CMake;
-khazlai-ctl does not install them. From the repository root:
+All Python work uses `uv` only (Python >= 3.11, locked to 3.12;
+`uv run --locked` needs cached deps offline). Host tools are
+prerequisites, not provisions: Git, Bubblewrap (sandboxed
+builds/startup checks) and a C toolchain plus CMake; khazlai-ctl
+does not install them. From the repository root:
 
 ```sh
 uv sync --locked
@@ -69,8 +68,7 @@ No pin-approval workflow exists yet.
 
 Each step says what it reads, writes and what success means. The
 source checkout must already exist, be clean and pinned; the stage
-*parent* must exist but the leaf must not yet exist and must sit
-outside the source checkout.
+*parent* must exist but the leaf must not and must sit outside it.
 
 ### 1. Observe the host
 
@@ -88,7 +86,8 @@ uv run --locked khazlai plan-stack --profile /path/to/stack.toml --json
 Reads only the stack profile. Prints namespaced unit/definition
 names, dependency order, admission-guard nodes, routes and pending
 verification steps (`unit` = the systemd `.service` name that
-would exist; `definition` = native `.service` or Quadlet `.container`). No
+would exist; `definition` = native `.service` or Quadlet
+`.container` file). No
 external config, env file or weight is read. Report blockers mean
 the stack is **not** deployable even though the command exits 0.
 
@@ -102,10 +101,10 @@ uv run --locked khazlai compare --current /path/to/current.toml \
 
 Declared settings only (no files, running state or tuning):
 changed nodes/fields, outside-scope changes and availability
-impacts - nothing restarts and a satisfied scope is not
-approval. See ADR 010.
+impacts - nothing restarts and a satisfied scope is not approval.
+See ADR 010.
 
-A `local_ai_setup` document can be rendered as pure preview:
+A `local_ai_setup` document renders as pure preview:
 
 ```sh
 uv run --locked khazlai generate --setup /path/to/setup.toml \
@@ -114,9 +113,9 @@ uv run --locked khazlai generate --setup /path/to/setup.toml \
 
 It prints the `models.ini` presets, native units, the Bifrost
 `config.json` + `.container` and the stack target under stable
-per-service revisions - all as report content; nothing is written,
-started or activated (`generated_unverified` keeps the blockers).
-Unsupported shapes exit 1, invalid input 2. See ADR 011.
+per-service revisions - all as report content; nothing is
+written, started or activated (`generated_unverified` keeps the
+blockers). Unsupported shapes exit 1, invalid input 2 (ADR 011).
 
 ```sh
 uv run --locked khazlai stage-generation --setup /path/to/setup.toml \
@@ -126,16 +125,26 @@ uv run --locked khazlai verify-generation --setup /path/to/setup.toml \
 ```
 
 Review the stage preview, then repeat with `--execute` before
-verification. This writes a private archive, not the live store.
-`verify-generation` reads the archive; adding `--verify-native`
-also reads pinned native manifests and ELF files (ADR 012).
+verification. This writes a private archive, not the live store;
+`--verify-native` also reads pinned manifests and ELFs (ADR 012).
+```sh
+uv run --locked khazlai publish-generation --setup /path/to/setup.toml \
+  --store-root /path/to/store --stage-dir /path/to/stage --json
+uv run --locked khazlai verify-store --setup /path/to/setup.toml \
+  --store-root /path/to/store --json
+```
+
+`publish-generation` previews; review, repeat with `--execute`,
+then run `verify-store`. Use a new or ctl-marked config-only root
+with an existing parent. `.template` names keep units unregistered;
+no current pointer. Re-runs reuse completed revisions, refuse
+drift and retain pending workspaces (ADR 013).
 
 ### 3. Inspect build intent and source state (optional)
 
 Standalone diagnostics; `stage-build` repeats the source gate.
 `plan` prints build argv without executing it; `verify-source`
-hashes tracked state against your pinned commit/tag - no fetch or
-remote access.
+hashes tracked state against your pinned commit/tag; no fetch or remote access.
 
 ```sh
 uv run --locked khazlai plan --profile /path/to/build.toml \
@@ -176,20 +185,18 @@ uv run --locked khazlai check-startup --stage-dir /path/to/new-stage \
 repeats it and the manifest must pin both staged binaries and
 their library closure. Default is read-only preview;
 `--execute` runs the two `--version` commands in the same sandbox
-(read-only tree, shared 30 s `--timeout`, 64 KiB caps, logs
-returned, stage unchanged). Not a model load or GPU check.
+(read-only tree, shared 30 s `--timeout`, 64 KiB caps, stage
+unchanged). Not a model load or GPU check.
 
 ### 6. Stop at the current boundary
 
-`generate`/`stage-generation`/`verify-generation` reach preview +
-inert archive only - no installation, host provisioning,
-model/GPU qualification, activation, update or rollback yet. Do
-not work around that with manual `cp`, `systemctl` or `podman
-run`. Remaining blockers are in
-[lode/summary.md](lode/summary.md); next planned work is lifecycle
-apply/update/rollback plus guided setup resolution (ADR
-009/011/012). Generation previews and startup success are not
-readiness.
+Generation, staging and store publication stop at inert config -
+no installation, provisioning, model/GPU qualification,
+activation, update or rollback yet. Do not work around that with
+manual `cp`, `systemctl` or `podman run`. Remaining blockers are
+in [lode/summary.md](lode/summary.md); next work is lifecycle
+apply/update/rollback plus guided setup (ADR 009/011/012/013).
+Generation previews and startup success are not readiness.
 
 ## Read results correctly
 | Status | Meaning |
@@ -198,16 +205,16 @@ readiness.
 | `unverified` (`plan`, `plan-stack`, `compare`) | A plan/diff, not a verified runtime; stack reports retain `deployment_ready: false` |
 | `generated_unverified`/`blocked` (`generate`) | Bundle text previewed / unsupported combination refused; nothing written |
 | `staged_configuration`/`configuration_verified`/`native_artifacts_verified` (`stage-generation`/`verify-generation`) | Inert archive written / matches regenerated expectations / opt-in native gate passed; not installed (ADR 012) |
+| `published_configuration`/`store_verified` (`publish-generation`/`verify-store`) | Config written to the owned store / store matches regenerated expectations; still not activated (ADR 013) |
 | `verified` | The requested source or static-artifact gate passed; inspect `operation` to distinguish them |
 | `built_unverified` | Sandbox build ran and completed; outputs are not trusted |
 | `staged_verified` | Staged pins and the static ELF dependency gate passed |
 | `startup_passed` | Both `--version` commands exited 0 in the sandbox; not runtime qualification |
 
 Prefer `--json` for automation: exit 0 can mean a preview, not a
-verified result. Exit codes: 0 for the success statuses, 2 for
-invalid input, 1 for failed/blocked (and `doctor` host errors),
-130 for interruption. `runtime_verified` and `promotes` stay
-false wherever emitted.
+verified result. Exit codes: 0 for success statuses, 2 invalid
+input, 1 failed/blocked (and `doctor` host errors), 130
+interruption. `runtime_verified`/`promotes` stay false.
 
 Troubleshooting: dirty/unpinned checkouts are refused; an existing
 stage leaf means pick a fresh name; missing `bwrap` reports
@@ -226,24 +233,17 @@ in `src/khazlai_ctl/`. Read order:
   `backend_config.py`, `unit_text.py`: pure validation/planning/
   preview rendering, no I/O.
 - `generation_archive.py`, `generation_stage.py`,
-  `generation_native.py`: inert archive IO + opt-in native pin
-  checks (ADR 012).
-- `plan.py` (build argv) and `verify.py` (source proof).
+  `generation_native.py`, `store_layout.py`, `store_io.py`, `store_integrity.py`,
+  `generation_store.py`: inert archive IO, native pin checks
+  (ADR 012) and config-store publication (ADR 013).
+- `plan.py` (build argv), `verify.py` (source proof).
 - `artifact_manifest.py`, `elf_reader.py`, `artifacts.py`: pins
   and static ELF analysis (binary handling is specialized).
 - `stage.py` (orchestration), `stage_snapshot.py` (snapshot),
   `build_sandbox.py` (isolation/bounds), `startup.py` (smoke).
 - `tests/test_*.py`: fixtures/mocks only; no live-fleet tests.
 
-Start small: failing test, a small clear helper, then the gates.
-See `AGENTS.md` and `lode/lode-map.md`. Developer commands
-(review unsafe-fix diffs first; zero findings required):
-
-```sh
-uv run --locked ruff check --fix --unsafe-fixes src tests
-uv run --locked ruff format src tests
-uv run --locked ruff check src tests
-uv run --locked ruff format --check src tests
-uv run --locked ty check src tests
-uv run --locked python -m unittest discover -s tests -v
-```
+Start with a failing test, then a small helper and the gates.
+See `AGENTS.md` and `lode/lode-map.md` for the mandatory gate
+list - it includes `ruff check --fix --unsafe-fixes` (review the
+diffs) followed by repo-wide ruff/format/ty and `unittest`.

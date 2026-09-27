@@ -33,23 +33,25 @@ stack on Linux hosts. Migration and generalization are incomplete.
   binaries or the loader; fails closed on unpinned, missing,
   ambiguous-alias or mismatched inputs; always reports
   `runtime_verified: false` and `promotes: false`.
-- `stage-build` implemented (`src/khazlai_ctl/stage.py`,
-  `stage_snapshot.py`, `build_sandbox.py`, `cli.py`): read-only
-  preview by default; explicit `--execute` snapshots the pinned
-  tree into a brand-new private stage and runs source build
-  logic inside bubblewrap (user/pid/net/ipc/uts unshared, no
-  network/home/GPU exposure, read-only `/usr` toolchain, clean
-  env, shared wall-time deadline). Ends `built_unverified`, or
-  `staged_verified` with a caller-supplied artifact manifest;
-  observed output hashes are never trusted pins.
-  `runtime_verified`/`promotes` always false; no cleanup/resume.
-- `generate` implemented: validated `local_ai_setup` renders
-  backend config + unit text as a preview bundle with stable
-  per-service revisions; llama.cpp/FLUX.2-sd.cpp/Bifrost only;
-  never writes or applies (ADR 011).
+- `stage-build` implemented (`stage.py`, `stage_snapshot.py`,
+  `build_sandbox.py`, `cli.py`): read-only preview by default;
+  explicit `--execute` snapshots the pinned tree into a brand-new
+  private stage and runs the build inside bubblewrap (namespaces
+  unshared, no network/home/GPU, read-only `/usr`, clean env,
+  shared deadline). Ends `built_unverified`, or `staged_verified`
+  with a caller-supplied artifact manifest; observed output
+  hashes are never trusted pins. `runtime_verified`/`promotes`
+  always false; no cleanup/resume.
+- `generate` implemented: `local_ai_setup` renders backend config
+  + unit text as a preview bundle with stable per-service
+  revisions; llama.cpp/FLUX.2-sd.cpp/Bifrost only; never writes
+  or applies (ADR 011).
 - `stage-generation`/`verify-generation` implemented (ADR 012):
-  inert blob+manifest archive with descriptor-relative no-follow
-  IO and opt-in `--verify-native` checks; no promotion.
+  inert blob+manifest archive, descriptor-relative no-follow IO,
+  opt-in `--verify-native`; no promotion.
+- `publish-generation`/`verify-store` implemented (ADR 013):
+  owned config-only store, renameat2 NOREPLACE + flock, inert
+  `.template` names; catalog is the completion record.
 - `plan-stack` implemented (`stack_schema.py`, `stack_plan.py`,
   `stack_changes.py`, `cli.py`): strict `local_ai_stack` profile
   validation plus a pure deterministic plan; never renders,
@@ -57,15 +59,14 @@ stack on Linux hosts. Migration and generalization are incomplete.
   giving a read-only declared-only change preview between two
   profiles, with per-service scope, `outside_scope`/availability
   impacts and no restart commands.
-- `check-startup` implemented (`src/khazlai_ctl/startup.py`,
-  `cli.py`): read-only re-verification plus argv planning by
-  default; `--execute` runs the two fixed `--version` commands
-  for staged binaries inside the same bwrap isolation with a
-  shared deadline and 64KiB per-command output caps; reports
-  `startup_verified`/`startup_passed` but never
-  `runtime_verified`/`promotes`. Command modules load lazily;
-  build/startup workload output streams to owned logs with hard
-  caps (16MiB builds, 64KiB startup).
+- `check-startup` implemented (`startup.py`, `cli.py`):
+  read-only re-verification plus argv planning by default;
+  `--execute` runs the two fixed `--version` commands for staged
+  binaries inside the same bwrap isolation with a shared deadline
+  and 64KiB per-command output caps; reports `startup_verified`/
+  `startup_passed` but never `runtime_verified`/`promotes`.
+  Command modules load lazily; workload output streams to owned
+  logs with hard caps (16MiB builds, 64KiB startup).
 - Model loads, GPU checks, service supervision, runtime
   qualification, promotion, rollback and the updater are NOT
   implemented.
@@ -159,10 +160,9 @@ Remaining acceptance blockers:
   secrets/weights handling, cutover prerequisites, observable
   failures and an intact old deployment until cutover is approved.
 
-Next integration slice: store promotion + lifecycle apply/update/
-rollback of generated revisions, then guided setup resolution
-(ADR 009/011/012); no resident manager.
-
+Next integration slice: lifecycle apply/promotion + update/
+rollback on the published store, then guided setup resolution
+(ADR 009/012/013); no resident manager.
 
 ## Migration inventory
 
