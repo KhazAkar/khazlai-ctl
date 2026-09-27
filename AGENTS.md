@@ -14,6 +14,12 @@
   failing regression test, implement the behavior, and verify it.
   Prefer clear names, small modules/functions and existing patterns.
   Do not add speculative adapters, knobs or abstractions (YAGNI).
+- Write for developers new to this repository: use descriptive
+  function and variable names, one clear responsibility per helper,
+  and straightforward control flow. Keep input validation, planning,
+  rendering and side effects separate; avoid clever abstractions.
+  Keep the README's user workflow and contributor code map current
+  whenever commands or their safety boundaries change.
 
 ## Environment and mandatory Python gates
 

@@ -25,6 +25,10 @@
   including the lightweight control-plane constraints. Use Ruff's
   --fix --unsafe-fixes workflow and review its changes;
   the final gate requires zero findings without new suppressions.
+- **Maintainability**: write for developers new to this repo -
+  descriptive names, one responsibility per helper, and the
+  README's user workflow and code map kept current when commands
+  or safety boundaries change.
 - **Host honesty**: a platform is "supported" only after the
   gate checks have passed on that hardware class; baselines are
   measured, not assumed.
