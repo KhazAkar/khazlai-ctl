@@ -136,7 +136,7 @@ Remaining acceptance blockers:
   external secret references; no embedded fleet-specific defaults.
   Implemented as strict profile validation plus pure read-only
   planning (`plan-stack`); units now render preview-only
-  (`generate`, ADR 011); apply remains unimplemented.
+  (`generate`, ADR 011); session apply exists (ADR 014).
 - [ ] Host/ROCm/runtime readiness checks and an explicit way to
   adopt supported existing prerequisites or provision missing
   ones, without requiring a destructive rebuild of the host.
@@ -161,8 +161,8 @@ Remaining acceptance blockers:
   secrets/weights handling, cutover prerequisites, observable
   failures and an intact old deployment until cutover is approved.
 
-Next slice: operator-approved live rehearsal + guided setup
-resolution (ADR 009/013/014); no resident manager.
+Next: bench evidence contract (ADR 015), approved live rehearsal
+and guided setup (ADR 009/014); no resident manager.
 
 ## Migration inventory
 

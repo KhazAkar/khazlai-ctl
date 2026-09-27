@@ -20,9 +20,9 @@ baseline plus granular adjustments and you decide (ADR 009):
 probe -> choose -> review -> generate/validate -> activate ->
 rollback
 
-Secret values, model weights and mutable data stay outside
-generations; no DSL required. Guided resolution is not yet
-implemented.
+Secrets, weights and mutable data stay outside generations.
+Guided resolution and [bench evidence exchange](lode/decisions/015-bench-evidence-and-tuning.md)
+remain unimplemented; tuning and activation require your approval.
 
 ## Start here
 

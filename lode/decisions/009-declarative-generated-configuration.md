@@ -131,6 +131,10 @@ revisions. Neither scope bypasses qualification, drift checks or
 explicit approval. The current declared-profile comparison is only
 a foundation; it neither generates configuration nor operates services.
 
+Bench supplies versioned evidence bound to a ctl deployment, not
+activation authority. ADR 015 defines the consumer boundary;
+exchange adapters and guided evidence-based tuning remain unimplemented.
+
 ## Consequences
 
 - Users get guided setup and generated configurations, not a pile

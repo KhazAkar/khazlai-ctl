@@ -60,6 +60,9 @@
   `rollback`/`stop`/`recover`/`status`/`logs`: user-session-only
   lifecycle, runtime-dir session state + pending journal,
   no-replace generations, fake-manager fixture tests
+- `decisions/015-bench-evidence-and-tuning.md` -- deployment context ->
+  bench evidence -> reviewed tuning; consumer boundary accepted,
+  minimum contract; adapters unimplemented
 
 ## Not in this repo
 
