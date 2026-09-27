@@ -95,12 +95,13 @@ class LazyImportTests(unittest.TestCase):
                     str(source),
                 ],
                 ["plan-stack", "--profile", str(stack)],
+                ["compare", "--help"],
                 [
-                    "plan-stack",
-                    "--profile",
-                    str(stack),
-                    "--against",
+                    "compare",
+                    "--current",
                     str(stack_old),
+                    "--candidate",
+                    str(stack),
                     "--service",
                     "worker",
                 ],
@@ -108,6 +109,26 @@ class LazyImportTests(unittest.TestCase):
                 with self.subTest(command=args[0]):
                     result = guarded_cli(args)
                     self.assertEqual(result.returncode, 0, result.stderr.decode())
+            probe = subprocess.run(
+                [
+                    sys.executable,
+                    "-I",
+                    "-c",
+                    GUARD.replace(
+                        "sys.exit(cli.main(sys.argv[1:]))",
+                        "cli.main(sys.argv[1:]); "
+                        "assert 'khazlai_ctl.stack_changes' not in sys.modules, "
+                        "'plan-stack must not import compare machinery'",
+                    ),
+                    "plan-stack",
+                    "--profile",
+                    str(stack),
+                ],
+                capture_output=True,
+                timeout=60,
+                check=False,
+            )
+            self.assertEqual(probe.returncode, 0, probe.stderr.decode())
 
 
 if __name__ == "__main__":

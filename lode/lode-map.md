@@ -40,9 +40,10 @@
   accepted design only: ctl declaratively owns and generates all
   managed configuration/units from user choices plus probing;
   not yet implemented
-- `decisions/010-scoped-stack-change-previews.md` -- `plan-stack
-  --against`: read-only declared-settings comparison with
-  per-service scope and availability impacts; never executes
+- `decisions/010-scoped-stack-change-previews.md` -- `khazlai
+  compare`: read-only declared-settings comparison between two
+  stack profiles with per-service scope and availability impacts;
+  never executes
 
 ## Not in this repo
 

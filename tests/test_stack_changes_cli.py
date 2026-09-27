@@ -25,7 +25,18 @@ def write_pair(tmp):
     return current, candidate, current_path, candidate_path
 
 
-class PlanStackAgainstCliTests(unittest.TestCase):
+def compare_argv(current_path, candidate_path, *extra):
+    return [
+        "compare",
+        "--current",
+        str(current_path),
+        "--candidate",
+        str(candidate_path),
+        *extra,
+    ]
+
+
+class CompareCliTests(unittest.TestCase):
     def test_json_and_toml_parity(self):
         with tempfile.TemporaryDirectory() as tmp:
             _current, candidate, current_path, candidate_path = write_pair(tmp)
@@ -38,20 +49,12 @@ class PlanStackAgainstCliTests(unittest.TestCase):
                 with mock.patch("subprocess.run") as spawned:
                     out = io.StringIO()
                     with redirect_stdout(out):
-                        rc = cli.main(
-                            [
-                                "plan-stack",
-                                "--profile",
-                                str(path),
-                                "--against",
-                                str(current_path),
-                                "--json",
-                            ]
-                        )
+                        rc = cli.main([*compare_argv(current_path, path), "--json"])
                 self.assertEqual(rc, 0)
                 spawned.assert_not_called()
                 reports.append(json.loads(out.getvalue()))
             self.assertEqual(reports[0], reports[1])
+            self.assertEqual(reports[0]["operation"], "compare_stack")
             transition = reports[0]["transition"]
             self.assertEqual(transition["status"], "unverified")
             self.assertTrue(transition["scope_satisfied"])
@@ -67,11 +70,7 @@ class PlanStackAgainstCliTests(unittest.TestCase):
             with redirect_stdout(out):
                 rc = cli.main(
                     [
-                        "plan-stack",
-                        "--profile",
-                        str(candidate_path),
-                        "--against",
-                        str(current_path),
+                        *compare_argv(current_path, candidate_path),
                         "--service",
                         "worker",
                     ]
@@ -91,7 +90,7 @@ class PlanStackAgainstCliTests(unittest.TestCase):
                 text,
             )
 
-    def test_no_against_report_unchanged(self):
+    def test_plan_stack_report_unchanged(self):
         with tempfile.TemporaryDirectory() as tmp:
             _, _, _, candidate_path = write_pair(tmp)
             out = io.StringIO()
@@ -105,39 +104,52 @@ class PlanStackAgainstCliTests(unittest.TestCase):
                     ]
                 )
             self.assertEqual(rc, 0)
-            self.assertNotIn("transition", json.loads(out.getvalue()))
+            report = json.loads(out.getvalue())
+            self.assertEqual(report["operation"], "plan_stack")
+            self.assertNotIn("transition", report)
+
+    def test_parser_rejects_wrong_flags(self):
+        for args in (
+            ["compare", "--candidate", "b.json"],
+            ["compare", "--current", "a.json"],
+            ["plan-stack", "--profile", "a.json", "--against", "b.json"],
+            ["plan-stack", "--profile", "a.json", "--service", "worker"],
+            [
+                "compare",
+                "--current",
+                "a.json",
+                "--candidate",
+                "b.json",
+                "--profile",
+                "x",
+            ],
+            [
+                "compare",
+                "--current",
+                "a.json",
+                "--candidate",
+                "b.json",
+                "--against",
+                "x",
+            ],
+            ["compare", "--current", "a.json", "--candidate", "b.json", "--execute"],
+        ):
+            with self.subTest(args=args):
+                err = io.StringIO()
+                with redirect_stderr(err), self.assertRaises(SystemExit) as ctx:
+                    cli.main(args)
+                self.assertEqual(ctx.exception.code, 2)
 
     def test_validation_errors_exit_two(self):
         with tempfile.TemporaryDirectory() as tmp:
             _, _, current_path, candidate_path = write_pair(tmp)
             for args in (
+                compare_argv(Path(tmp) / "absent.json", candidate_path),
+                compare_argv(current_path, Path(tmp) / "absent.json"),
+                compare_argv("", candidate_path),
+                compare_argv(current_path, ""),
                 [
-                    "plan-stack",
-                    "--profile",
-                    str(candidate_path),
-                    "--service",
-                    "worker",
-                ],
-                [
-                    "plan-stack",
-                    "--profile",
-                    str(candidate_path),
-                    "--against",
-                    str(Path(tmp) / "absent.json"),
-                ],
-                [
-                    "plan-stack",
-                    "--profile",
-                    str(candidate_path),
-                    "--against",
-                    "",
-                ],
-                [
-                    "plan-stack",
-                    "--profile",
-                    str(candidate_path),
-                    "--against",
-                    str(current_path),
+                    *compare_argv(current_path, candidate_path),
                     "--service",
                     "worker-admission",
                 ],
@@ -147,7 +159,7 @@ class PlanStackAgainstCliTests(unittest.TestCase):
                     with redirect_stderr(err):
                         rc = cli.main(args)
                     self.assertEqual(rc, 2)
-                    self.assertIn("invalid stack profile", err.getvalue())
+                    self.assertIn("invalid comparison input", err.getvalue())
 
     def test_current_toml_candidate_json_parity(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -160,16 +172,7 @@ class PlanStackAgainstCliTests(unittest.TestCase):
             for against in (current_path, current_toml):
                 out = io.StringIO()
                 with redirect_stdout(out):
-                    rc = cli.main(
-                        [
-                            "plan-stack",
-                            "--profile",
-                            str(candidate_path),
-                            "--against",
-                            str(against),
-                            "--json",
-                        ]
-                    )
+                    rc = cli.main([*compare_argv(against, candidate_path), "--json"])
                 self.assertEqual(rc, 0)
                 reports.append(json.loads(out.getvalue()))
             self.assertEqual(reports[0], reports[1])
@@ -183,11 +186,7 @@ class PlanStackAgainstCliTests(unittest.TestCase):
             with redirect_stdout(out):
                 rc = cli.main(
                     [
-                        "plan-stack",
-                        "--profile",
-                        str(candidate_path),
-                        "--against",
-                        str(current_path),
+                        *compare_argv(current_path, candidate_path),
                         "--service",
                         "worker",
                         "--service",
@@ -203,19 +202,6 @@ class PlanStackAgainstCliTests(unittest.TestCase):
                 ["gateway", "worker"],
             )
 
-    def test_execute_rejected(self):
-        with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
-            cli.main(
-                [
-                    "plan-stack",
-                    "--profile",
-                    "x.json",
-                    "--against",
-                    "y.json",
-                    "--execute",
-                ]
-            )
-
     def test_scope_expansion_still_zero(self):
         with tempfile.TemporaryDirectory() as tmp:
             _, candidate, current_path, candidate_path = write_pair(tmp)
@@ -226,11 +212,7 @@ class PlanStackAgainstCliTests(unittest.TestCase):
             with redirect_stdout(out):
                 rc = cli.main(
                     [
-                        "plan-stack",
-                        "--profile",
-                        str(candidate_path),
-                        "--against",
-                        str(current_path),
+                        *compare_argv(current_path, candidate_path),
                         "--service",
                         "worker",
                         "--json",

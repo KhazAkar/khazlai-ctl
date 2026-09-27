@@ -103,19 +103,19 @@ environment file or weight is read and no unit text is written.
 Blockers in the report mean the stack is **not** deployable even
 though the command exits 0.
 
-Add `--against` to compare a candidate with a current profile;
-repeat `--service` to restrict the scope:
+`plan-stack` plans one profile. A separate `compare` command
+previews the difference between two profiles; repeat `--service`
+to restrict the scope:
 
 ```sh
-uv run --locked khazlai plan-stack --profile /path/to/new.toml \
-  --against /path/to/current.toml --service worker --json
+uv run --locked khazlai compare --current /path/to/current.toml \
+  --candidate /path/to/new.toml --service worker --json
 ```
 
-This compares declared settings only (no files, running state or
-tuning): it lists changed nodes and their fields, flags changes
-outside the selected scope, and reports availability impacts for
-unchanged dependents - nothing is restarted and a satisfied scope
-is not approval. See ADR 010.
+It compares declared settings only (no files, running state or
+tuning): changed nodes and fields, changes outside the selected
+scope, and availability impacts for unchanged dependents - nothing
+is restarted and a satisfied scope is not approval. See ADR 010.
 
 ### 3. Inspect build intent and source state (optional)
 

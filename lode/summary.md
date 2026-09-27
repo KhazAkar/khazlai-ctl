@@ -48,9 +48,10 @@ stack on Linux hosts. Migration and generalization are incomplete.
   `local_ai_stack` profile validation (standalone mode only) plus
   a pure deterministic plan - units, dependency graph,
   admission-guard nodes, routes and pending checks; never renders,
-  fetches or executes. `--against` adds a read-only declared-only
-  change preview with per-service scope, `outside_scope`/
-  availability impacts and no restart commands (ADR 010).
+  fetches or executes. `compare` (ADR 010) is a separate command
+  giving a read-only declared-only change preview between two
+  profiles, with per-service scope, `outside_scope`/availability
+  impacts and no restart commands.
 - `check-startup` implemented (`src/khazlai_ctl/startup.py`,
   `cli.py`): read-only re-verification plus argv planning by
   default; `--execute` runs the two fixed `--version` commands

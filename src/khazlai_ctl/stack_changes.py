@@ -165,7 +165,7 @@ def _availability_impacts(changed_ids, plans):
     ]
 
 
-def build_stack_change_plan(
+def compare_stack_profiles(
     current_profile: dict,
     candidate_profile: dict,
     services: list[str] | None = None,
@@ -204,6 +204,7 @@ def build_stack_change_plan(
     scope_satisfied = not outside and not requires_stack_scope
     unchanged = sorted((set(old_specs) & set(new_specs)) - changed_ids)
     report = candidate_plan
+    report["operation"] = "compare_stack"
     report["transition"] = {
         "basis": "declared_profiles_only",
         "status": ("unverified" if scope_satisfied else "scope_expansion_required"),

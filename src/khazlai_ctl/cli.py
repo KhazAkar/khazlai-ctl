@@ -173,29 +173,41 @@ def _print_stack_transition(transition) -> None:
     print("No switching performed; scope matching is not approval")
 
 
+def _compare(args) -> int:
+    from . import stack_changes
+
+    try:
+        report = stack_changes.compare_stack_profiles(
+            _load_document(args.current),
+            _load_document(args.candidate),
+            args.service,
+        )
+    except (OSError, ValueError, TypeError) as exc:
+        print(f"khazlai: invalid comparison input: {exc}", file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(report, sort_keys=True))
+        return 0
+    print(f"Stack comparison: {report['name']} ({report['mode']})")
+    _print_stack_transition(report["transition"])
+    for blocker in report["blockers"]:
+        print(f"Blocker: {blocker}")
+    print("No units written, processes started or deployment authorized")
+    return 0
+
+
 def _plan_stack(args) -> int:
     from . import stack_plan
 
     try:
         profile = _load_document(args.profile)
-        if args.service and args.against is None:
-            raise ValueError("--service requires --against")
-        if args.against is not None:
-            from . import stack_changes
-
-            report = stack_changes.build_stack_change_plan(
-                _load_document(args.against), profile, args.service
-            )
-        else:
-            report = stack_plan.build_stack_plan(profile)
+        report = stack_plan.build_stack_plan(profile)
     except (OSError, ValueError, TypeError) as exc:
         print(f"khazlai: invalid stack profile: {exc}", file=sys.stderr)
         return 2
     if args.json:
         print(json.dumps(report, sort_keys=True))
         return 0
-    if "transition" in report:
-        _print_stack_transition(report["transition"])
     target = report["target"]
     print(f"Stack: {report['name']} ({report['mode']}, {report['status']})")
     print(
@@ -338,18 +350,24 @@ def main(argv=None) -> int:
         help="plan a whole-stack deployment from a caller-owned profile (read-only)",
     )
     stk.add_argument("--profile", required=True)
-    stk.add_argument(
-        "--against",
-        help="compare declared settings with a current profile (read-only)",
+    stk.add_argument("--json", action="store_true", help="emit machine-readable JSON")
+    stk.set_defaults(func=_plan_stack)
+    cmp_cmd = sub.add_parser(
+        "compare",
+        help="compare declared stack profiles with optional service scope (read-only)",
     )
-    stk.add_argument(
+    cmp_cmd.add_argument("--current", required=True)
+    cmp_cmd.add_argument("--candidate", required=True)
+    cmp_cmd.add_argument(
         "--service",
         action="append",
         metavar="ID",
-        help="restrict requested change scope; repeat for multiple services; requires --against",
+        help="requested service scope; repeat for multiple services; omit for whole stack",
     )
-    stk.add_argument("--json", action="store_true", help="emit machine-readable JSON")
-    stk.set_defaults(func=_plan_stack)
+    cmp_cmd.add_argument(
+        "--json", action="store_true", help="emit machine-readable JSON"
+    )
+    cmp_cmd.set_defaults(func=_compare)
     args = parser.parse_args(argv)
     return args.func(args)
 

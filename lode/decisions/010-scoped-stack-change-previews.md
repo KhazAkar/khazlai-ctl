@@ -13,16 +13,24 @@ boundary without touching services, files or payloads.
 
 ## Decision
 
-`plan-stack --profile CANDIDATE --against CURRENT [--service ID
+`compare --current CURRENT --candidate CANDIDATE [--service ID
 ...] [--json]` builds both plans (existing strict validation) and
-adds a `transition` section to the candidate report:
+adds a `transition` section to the candidate report
+(`operation: compare_stack`; `plan-stack` stays single-input and
+rejects `--against`/`--service` - comparison is a separate
+responsibility, the earlier combined form was removed without an
+alias):
 
 ```sh
-uv run --locked khazlai plan-stack \
-  --profile /path/to/stack-new.toml \
-  --against /path/to/stack-old.toml \
+uv run --locked khazlai compare \
+  --current /path/to/stack-old.toml \
+  --candidate /path/to/stack-new.toml \
   --service worker --json
 ```
+
+Entry points: `stack_changes.compare_stack_profiles`
+(`src/khazlai_ctl/stack_changes.py:168`) and the `compare` handler
+(`src/khazlai_ctl/cli.py:176`).
 
 - Comparison is declared settings only (`basis:
   declared_profiles_only`); both profiles must name the same

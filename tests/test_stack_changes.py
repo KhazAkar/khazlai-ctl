@@ -13,34 +13,33 @@ from khazlai_ctl import stack_changes
 
 
 def compare(current, candidate, services=None):
-    return stack_changes.build_stack_change_plan(current, candidate, services)
+    return stack_changes.compare_stack_profiles(current, candidate, services)
 
 
 def expect_invalid(current, candidate, services=None):
     with unittest.TestCase().assertRaises((ValueError, TypeError)):
-        stack_changes.build_stack_change_plan(current, candidate, services)
+        stack_changes.compare_stack_profiles(current, candidate, services)
 
 
 def pure_compare(current, candidate, services=None):
-    with tempfile.TemporaryDirectory():
-        with (
-            mock.patch("builtins.open") as opened,
-            mock.patch.object(Path, "open") as path_open,
-            mock.patch.object(Path, "read_text") as read,
-            mock.patch.object(Path, "stat") as stat_call,
-            mock.patch.object(Path, "resolve") as resolve,
-            mock.patch("subprocess.run") as spawned,
-            mock.patch("subprocess.Popen") as popen,
-            mock.patch("socket.socket") as socket_call,
-            mock.patch("os.environ") as environ,
-        ):
-            report = compare(current, candidate, services)
-        for probe in (opened, path_open, read, stat_call, resolve, spawned, popen):
-            probe.assert_not_called()
-        socket_call.assert_not_called()
-        environ.__getitem__.assert_not_called()
-        environ.get.assert_not_called()
-        return report
+    with (
+        mock.patch("builtins.open") as opened,
+        mock.patch.object(Path, "open") as path_open,
+        mock.patch.object(Path, "read_text") as read,
+        mock.patch.object(Path, "stat") as stat_call,
+        mock.patch.object(Path, "resolve") as resolve,
+        mock.patch("subprocess.run") as spawned,
+        mock.patch("subprocess.Popen") as popen,
+        mock.patch("socket.socket") as socket_call,
+        mock.patch("os.environ") as environ,
+    ):
+        report = compare(current, candidate, services)
+    for probe in (opened, path_open, read, stat_call, resolve, spawned, popen):
+        probe.assert_not_called()
+    socket_call.assert_not_called()
+    environ.__getitem__.assert_not_called()
+    environ.get.assert_not_called()
+    return report
 
 
 def change(report, service_id):
@@ -92,6 +91,7 @@ class TransitionContractTests(unittest.TestCase):
         candidate = copy.deepcopy(current)
         report = pure_compare(current, candidate)
         transition = report["transition"]
+        self.assertEqual(report["operation"], "compare_stack")
         self.assertEqual(report["status"], "unverified")
         self.assertFalse(report["executes"])
         self.assertFalse(report["promotes"])
