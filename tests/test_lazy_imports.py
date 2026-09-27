@@ -68,9 +68,13 @@ class LazyImportTests(unittest.TestCase):
 
     def test_plan_and_verify_source_load_no_heavy_modules(self):
         source, manifest = make_repo(self, channel="nightly", tag=None)
+        from test_stack_plan import stack_profile
+
         with tempfile.TemporaryDirectory() as tmp:
             profile = Path(tmp) / "profile.json"
             profile.write_text(json.dumps(manifest))
+            stack = Path(tmp) / "stack.json"
+            stack.write_text(json.dumps(stack_profile()))
             for args in (
                 [
                     "plan",
@@ -88,6 +92,7 @@ class LazyImportTests(unittest.TestCase):
                     "--source-dir",
                     str(source),
                 ],
+                ["plan-stack", "--profile", str(stack)],
             ):
                 with self.subTest(command=args[0]):
                     result = guarded_cli(args)

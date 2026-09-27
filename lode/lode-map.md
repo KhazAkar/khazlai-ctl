@@ -32,6 +32,10 @@
   check-startup`: read-only static gate plus optional fixed
   `--version` smoke run in the sandbox; lazy CLI imports and
   bounded streamed output
+- `decisions/008-whole-stack-deployment-plan.md` -- `khazlai
+  plan-stack`: strict whole-stack profile validation and pure
+  deployment planning (units, graph, routes); never renders or
+  executes
 
 ## Not in this repo
 

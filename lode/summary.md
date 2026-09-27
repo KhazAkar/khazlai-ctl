@@ -43,6 +43,11 @@ stack on Linux hosts. Migration and generalization are incomplete.
   `staged_verified` with a caller-supplied artifact manifest;
   observed output hashes are never trusted pins.
   `runtime_verified`/`promotes` always false; no cleanup/resume.
+- `plan-stack` implemented (`src/khazlai_ctl/stack_schema.py`,
+  `stack_plan.py`, `cli.py`): strict `local_ai_stack` profile
+  validation (standalone mode only) plus a pure deterministic
+  plan - units, dependency graph, admission-guard nodes, routes
+  and pending checks; never renders, fetches or executes.
 - `check-startup` implemented (`src/khazlai_ctl/startup.py`,
   `cli.py`): read-only re-verification plus argv planning by
   default; `--execute` runs the two fixed `--version` commands
@@ -113,9 +118,12 @@ isolated staging/build, bounded startup checks, lightweight CLI.
 These have fixture coverage, not whole-stack migration evidence.
 Remaining acceptance blockers:
 
-- [ ] A versioned whole-stack profile and useful end-to-end plan:
+- [x] A versioned whole-stack profile and useful end-to-end plan:
   roles, paths, ports, GPU placement, models, services, routes and
   external secret references; no embedded fleet-specific defaults.
+  Implemented as strict profile validation plus pure read-only
+  planning (`plan-stack`); unit rendering and deployment apply
+  remain unimplemented.
 - [ ] Host/ROCm/runtime readiness checks and an explicit way to
   adopt supported existing prerequisites or provision missing
   ones, without requiring a destructive rebuild of the host.
@@ -136,9 +144,10 @@ Remaining acceptance blockers:
   secrets/weights handling, cutover prerequisites, observable
   failures and an intact old deployment until cutover is approved.
 
-Next integration slice: whole-stack profile and service deployment
-planning, with required Bifrost represented from the start. Reuse
-systemd/Podman and existing gates; do not build a resident manager.
+Next integration slice: native/Quadlet unit rendering from
+profiles plus external configuration validation, then update and
+rollback plumbing. Reuse systemd/Podman and existing gates; do not
+build a resident manager.
 
 ## Migration inventory
 

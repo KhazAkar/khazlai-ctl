@@ -22,7 +22,13 @@
   unmanaged virtual environments or PYTHONPATH workarounds.
 - Every Python change set, including test-only changes, MUST pass
   Ruff lint, Ruff formatting and ty type checks before completion.
-  Format changed files with `uv run --locked ruff format PATH...`.
+  Apply fixes to changed Python files with
+  `uv run --locked ruff check --fix --unsafe-fixes PATH...`,
+  then format them with `uv run --locked ruff format PATH...`.
+  Review unsafe-fix changes for behavior changes before accepting
+  them, and rerun affected tests. The final Ruff gate must have
+  zero findings under the configured rules; do not add suppressions
+  or weaken rules to make checks pass.
 - Run focused tests while iterating. Before finishing Python work,
   run these repository-wide gates from the project root:
 

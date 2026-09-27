@@ -146,6 +146,45 @@ def _stage_build(args) -> int:
     )
 
 
+def _plan_stack(args) -> int:
+    from . import stack_plan
+
+    try:
+        profile = _load_document(args.profile)
+        report = stack_plan.build_stack_plan(profile)
+    except (OSError, ValueError, TypeError) as exc:
+        print(f"khazlai: invalid stack profile: {exc}", file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(report, sort_keys=True))
+        return 0
+    target = report["target"]
+    print(f"Stack: {report['name']} ({report['mode']}, {report['status']})")
+    print(
+        f"Target: {target['os']}/{target['container_runtime']}/"
+        f"{target['service_scope']} rocm={target['rocm_version']}"
+    )
+    for node in report["services"]:
+        deps = ",".join(node["dependencies"]) or "-"
+        print(
+            f"{node['unit']} ({node['component']}, {node['manager']}) "
+            f"deps={deps} endpoint={node['endpoint']}"
+        )
+    for route in report["routes"]:
+        print(
+            f"Route {route['name']}: {route['via']} -> "
+            f"{route['upstream_url']} (model {route['upstream_model']})"
+        )
+    for warning in report["warnings"]:
+        print(f"Warning: {warning['code']}: {warning['detail']}")
+    for blocker in report["blockers"]:
+        print(f"Blocker: {blocker}")
+    for precondition in report["preconditions"]:
+        print(f"Precondition: {precondition}")
+    print("No units written, processes started or deployment authorized")
+    return 0
+
+
 def _check_startup(args) -> int:
     from . import startup
 
@@ -256,6 +295,13 @@ def main(argv=None) -> int:
     )
     chk.add_argument("--json", action="store_true", help="emit machine-readable JSON")
     chk.set_defaults(func=_check_startup)
+    stk = sub.add_parser(
+        "plan-stack",
+        help="plan a whole-stack deployment from a caller-owned profile (read-only)",
+    )
+    stk.add_argument("--profile", required=True)
+    stk.add_argument("--json", action="store_true", help="emit machine-readable JSON")
+    stk.set_defaults(func=_plan_stack)
     args = parser.parse_args(argv)
     return args.func(args)
 

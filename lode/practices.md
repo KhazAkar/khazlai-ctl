@@ -22,7 +22,9 @@
   `uv run --locked python -m unittest ...`. Every Python change,
   tests included, must pass Ruff lint, Ruff format and ty before
   completion; see `AGENTS.md` for the full working agreement,
-  including the lightweight control-plane constraints.
+  including the lightweight control-plane constraints. Use Ruff's
+  --fix --unsafe-fixes workflow and review its changes;
+  the final gate requires zero findings without new suppressions.
 - **Host honesty**: a platform is "supported" only after the
   gate checks have passed on that hardware class; baselines are
   measured, not assumed.

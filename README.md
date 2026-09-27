@@ -138,6 +138,20 @@ per-command byte caps and per-operation deadlines (16MiB builds,
 `lode/decisions/007-bounded-startup-checks.md` for the full
 contracts.
 
+`plan-stack` validates a caller-owned `local_ai_stack` profile
+(strict schema, standalone mode) and prints a pure, read-only
+deployment plan: unit names, dependency ordering, admission-guard
+nodes, routes, endpoints and pending checks. It renders nothing,
+reads only the profile, and never executes:
+
+```sh
+uv run --locked khazlai plan-stack \
+    --profile /path/to/stack.toml --json
+```
+
+See `lode/decisions/008-whole-stack-deployment-plan.md` for the
+profile schema and plan contract.
+
 All Python work is managed exclusively by Astral `uv`
 (Python >= 3.11, locked to 3.12 locally):
 
@@ -217,8 +231,8 @@ locally cloned as `local-llm-setup`; fleet-specific data stays there.
 
 The delivery goal is readiness to migrate the current fleet to ctl.
 That goal is not met yet; `lode/summary.md` tracks the remaining
-acceptance blockers. Next: whole-stack profiles and service
-integration, including required Bifrost, followed by coordinated
-updates/rollback and an approved parallel migration rehearsal.
+acceptance blockers. Next: native systemd/Quadlet definition
+rendering and external-configuration validation, then
+lifecycle/update/rollback and approved parallel rehearsal.
 Machine-specific values remain in caller-owned profiles, and no
 live cutover is implied by publishing tested checkpoints.

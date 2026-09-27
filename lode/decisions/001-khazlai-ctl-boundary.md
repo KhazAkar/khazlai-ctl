@@ -63,8 +63,10 @@ khazlai-ctl is an independent, portable installer+updater.
 `doctor` (host facts), `plan` (read-only argv-only plan),
 `verify-source` (read-only local checkout inspection) and
 `verify-artifacts` (read-only static hash and ELF dependency
-closure) and `stage-build` (isolated opt-in snapshot and
-sandboxed build into a new stage) exist. Runtime verification,
+closure), `stage-build` (isolated opt-in snapshot and
+sandboxed build into a new stage), `check-startup` (bounded
+sandboxed `--version` smoke checks) and `plan-stack` (pure
+read-only whole-stack planning) exist. Runtime verification,
 promotion, rollback and the updater are not implemented.
 khazlai-ctl has no tested installer on ANY operating system; the
 Fedora ROCm 7.1.1 figure is only the prior fleet's measured host
