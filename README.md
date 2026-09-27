@@ -13,6 +13,24 @@ services. Full LocalAI mode, Ubuntu, Docker, static Podman and
 LiteLLM are future targets that remain explicitly unvalidated.
 Nothing in this tool installs, promotes or cuts over a stack.
 
+## Intended setup experience (not implemented yet)
+
+The design direction is declarative ownership of the whole stack:
+you choose capabilities, models and constraints; ctl probes the
+host and proposes a setup, with retuning only on explicit opt-in.
+ctl will resolve your choices and approved probe/tuning evidence
+into a saved manifest, then generate every managed backend
+configuration and unit from it. You can inspect/export that record
+without having to hand-author it:
+
+probe -> choose -> review -> generate/validate -> activate ->
+rollback
+
+Secret values, model weights and mutable application data stay
+outside generated generations; no DSL is required. See
+[ADR 009](lode/decisions/009-declarative-generated-configuration.md)
+for the target lifecycle.
+
 ## Start here
 
 All Python work uses `uv` only (Python >= 3.11, locked to 3.12
@@ -29,9 +47,10 @@ Git for source checks, Bubblewrap for sandboxed builds and startup
 checks, and a C toolchain plus CMake for actual builds. khazlai-ctl
 does not yet install or provision them for you.
 
-## Prepare your inputs
+## Low-level inputs available today
 
-Three different caller-owned documents; they are not
+Today's commands require supplied documents - guided generation is
+not implemented yet. Three different documents, not
 interchangeable:
 
 | Document | `kind` | Contents | Contract |
@@ -41,14 +60,14 @@ interchangeable:
 | Artifact manifest | `elf_artifact_set` | expected SHA-256 pins for entry points, linked libraries and the interpreter, plus explicit library search paths | [ADR 005](lode/decisions/005-readonly-artifact-verification.md) |
 
 Both JSON and TOML are accepted. Keep real profiles, secrets and
-model weights outside this repository. Sample paths and the
-`<sha256>` placeholders in the ADRs are not runnable until replaced
-with your own values. Expected pins are trusted inputs you review
-and supply yourself; hashes observed from a new build never become
-pins automatically, and `reference_build` records are not portable
-expectations. There is no implemented pin-approval workflow.
+model weights outside this repository. Sample paths and `<sha256>`
+placeholders in the ADRs are not runnable until replaced. Expected
+pins are trusted inputs you review and supply; hashes observed
+from a build never become pins automatically, `reference_build`
+records are not portable expectations, and no pin-approval
+workflow exists yet.
 
-## Workflow
+## Current low-level workflow
 
 Each step below says what it reads, what it writes and what success
 means. Replace the `/path/to/...` placeholders with your own
@@ -113,16 +132,16 @@ stage leaf first; it must not exist.
 
 `--execute` snapshots only the pinned tracked files into a new
 private stage and builds in a Bubblewrap sandbox: read-only source
-and `/usr`, no network, home or GPU access, clean environment, and
-no fallback if the sandbox cannot start. `--jobs` (default 1) and
+and `/usr`, no network/home/GPU access, clean environment, no
+fallback if the sandbox cannot start. `--jobs` (default 1) and
 `--timeout` (default 3600 seconds) bound the build; each command's
-output is capped at 16 MiB, a cap hit is an explicit failure, and
-logs plus the report are retained. CPU and RAM are not quotas. A
-successful build ends `built_unverified`. Adding
+output is capped at 16 MiB and a cap hit is an explicit failure,
+with logs and the report retained. CPU and RAM are not quotas. A
+successful build ends `built_unverified`; adding
 `--artifact-manifest /path/to/artifacts.toml` can yield
-`staged_verified`; the staged bytes are hashed against your pins,
-and observed hashes never become pins. Nothing is installed,
-restarted or promoted.
+`staged_verified` by hashing staged bytes against your pins, and
+observed hashes never become pins. Nothing is installed, restarted
+or promoted.
 
 ### 5. Verify artifacts and check startup
 
@@ -132,17 +151,15 @@ uv run --locked khazlai check-startup --stage-dir /path/to/new-stage \
   --manifest /path/to/artifacts.toml --json
 ```
 
-`verify-artifacts` is a standalone static check, useful for
-prebuilt files and diagnostics. `check-startup` repeats the static
-gate itself, so you do not need both every time; the manifest must
-pin both staged binaries and their library closure for startup.
-Its default is also a read-only preview. After reviewing it, add
-`--execute` to run exactly `llama-server --version` and
-`llama-bench --version` in the same sandbox shape: the build tree
-is mounted read-only, the two commands share a 30-second total
-deadline (`--timeout`), output is capped at 64 KiB per command, and
-ephemeral logs are returned in the report while the stage is left
-unchanged. This is not a model load, inference run or GPU check.
+`verify-artifacts` is a standalone static check for prebuilt
+files; `check-startup` repeats the static gate itself, and its
+manifest must pin both staged binaries and their library closure.
+Its default is a read-only preview. Add `--execute` to run exactly
+`llama-server --version` and `llama-bench --version` in the same
+sandbox shape: build tree read-only, a shared 30-second total
+deadline (`--timeout`), 64 KiB output cap per command, and logs
+returned in the report while the stage stays unchanged. This is
+not a model load, inference run or GPU check.
 
 ### 6. Stop at the current boundary
 
@@ -151,8 +168,9 @@ model/GPU qualification, activation, update or rollback yet. Do not
 work around that with manual `cp`, `systemctl` or `podman run`
 commands. The remaining acceptance blockers are tracked in
 [lode/summary.md](lode/summary.md); the next planned work is
-definition rendering and external-configuration validation.
-Planning and startup success are not production readiness.
+setup resolution and generation of backend configuration plus
+units (ADR 009). Planning and startup success are not production
+readiness.
 
 ## Read results correctly
 

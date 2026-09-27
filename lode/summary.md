@@ -69,8 +69,10 @@ stack on Linux hosts. Migration and generalization are incomplete.
   linked libraries; `latest` is never auto-promoted.
 - No unattended privileged actions; capability gates are
   verified on real hardware before a platform is claimed.
-- Machine-specific data enters only via a versioned manifest
-  supplied by the caller; nothing machine-local is baked in.
+- Machine-specific data enters only via a versioned manifest;
+  the target UX generates it from user choices and host
+  observations (ADR 009), though today's commands still require
+  caller-supplied documents. Nothing machine-local is baked in.
 - No secrets, model weights or private fleet paths in the repo.
 
 ## Target stack (not implemented support)
@@ -140,14 +142,20 @@ Remaining acceptance blockers:
 - [ ] Explicit model/GPU and gateway compatibility qualification,
   followed by an approved parallel rehearsal on the current host
   using separate service names/ports and a demonstrated rollback.
+- [ ] Guided setup that resolves user choices, host probing and
+  opt-in tuning into a versioned manifest and generates ALL
+  backend configurations and units from it (ADR 009); the v1
+  `plan-stack` profile stays a low-level caller-supplied input.
 - [ ] A migration procedure with configuration mapping, external
   secrets/weights handling, cutover prerequisites, observable
   failures and an intact old deployment until cutover is approved.
 
-Next integration slice: native/Quadlet unit rendering from
-profiles plus external configuration validation, then update and
-rollback plumbing. Reuse systemd/Podman and existing gates; do not
+Next integration slice: the versioned intent + resolved-generation
+contract, then deterministic backend configuration and unit
+generation (ADR 009) - not hand-validated vendor files as the
+primary path. Reuse systemd/Podman and existing gates; do not
 build a resident manager.
+
 
 ## Migration inventory
 

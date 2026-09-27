@@ -17,8 +17,9 @@ in its ports, models or paths.
 khazlai-ctl is an independent, portable installer+updater.
 
 - Portable and independent: no imports from any fleet repo.
-  Host specifics arrive only through a versioned manifest the
-  caller supplies.
+  Host specifics enter through versioned manifests; the intended
+  UX generates them from user choices and probing/tuning
+  (ADR 009), without embedding machine-local defaults.
 - Read-only entry points: `doctor` and `plan` probe and report
   without mutation.
 - Safe mutations only: stage -> verify -> promote -> rollback;
@@ -26,6 +27,9 @@ khazlai-ctl is an independent, portable installer+updater.
 - Deployment modes: standalone llama.cpp and stable-diffusion.cpp
   by default; full LocalAI mode uses LocalAI's own backend and
   service mechanisms wherever possible, including image generation.
+- Declarative ownership: ctl generates all managed backend
+  configuration and units from one resolved setup (ADR 009).
+  Generation is the target experience, not a current capability.
 - Gateway: required for the target stack. Bifrost is the current
   choice; LiteLLM is a future alternative. This requirement does
   not make cloud fallback, semantic caching or MCP mandatory.
@@ -41,8 +45,9 @@ khazlai-ctl is an independent, portable installer+updater.
   nightly commit; server and linked libraries hashed; loader
   path handled explicitly (`LD_LIBRARY_PATH` where RUNPATH is
   absolute). The updater never auto-promotes `latest`.
-- MVP: `doctor`/`plan` plus one pinned stock HIP build on
-  Fedora; Ubuntu follows only after validation.
+- Delivery goal: readiness to migrate the current Fedora fleet,
+  including generated configuration, qualified activation and
+  demonstrated rollback; other platforms remain gated.
 
 ## Consequences
 

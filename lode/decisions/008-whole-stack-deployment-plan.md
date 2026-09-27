@@ -1,7 +1,10 @@
 # 008 - Whole-stack profile and pure deployment plan
 
 Status: accepted; implemented as pure planning and covered by
-fixture tests.
+fixture tests. The v1 profile remains a low-level read-only
+mechanism under ADR 009: its external `config` references stay
+reference-only and a future generator must not repurpose them as
+write paths.
 
 ## Context
 

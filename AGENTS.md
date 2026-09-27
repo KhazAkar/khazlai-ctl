@@ -79,6 +79,11 @@ uv run --locked python -m unittest discover -s tests -v
   wherever possible. Gateway is required: Bifrost now, LiteLLM later.
 - Fedora/packaged Podman is the first target; Ubuntu ROCm,
   podman-static and Docker need their own validated paths.
+- ctl declaratively owns every managed backend configuration and
+  unit. The intended setup flow generates them from user choices,
+  probing and explicitly approved tuning; users should not need to
+  hand-author vendor files. Keep generated configuration, secret
+  references and mutable application data separate (ADR 009).
 - Update Lode alongside accepted decisions and behavior changes.
   Keep ADRs indexed, link to implementation, distinguish implemented
   behavior from targets, and keep each document ASCII/<250 lines.

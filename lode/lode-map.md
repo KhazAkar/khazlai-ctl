@@ -36,6 +36,10 @@
   plan-stack`: strict whole-stack profile validation and pure
   deployment planning (units, graph, routes); never renders or
   executes
+- `decisions/009-declarative-generated-configuration.md` --
+  accepted design only: ctl declaratively owns and generates all
+  managed configuration/units from user choices plus probing;
+  not yet implemented
 
 ## Not in this repo
 

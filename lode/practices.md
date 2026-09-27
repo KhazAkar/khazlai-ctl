@@ -8,9 +8,9 @@
   actions require explicit opt-in and are never unattended.
 - **Pinned everything**: releases and nightlies are addressed by
   commit + SHA-256; no floating channels, no `latest`.
-- **YAGNI**: MVP is `doctor`/`plan` plus one pinned stock HIP
-  build on Fedora. Ubuntu, Docker, and additional backends land
-  only after validation.
+- **YAGNI**: direct work at the migration readiness goal with
+  fixed component adapters, not frameworks; unvalidated platforms
+  stay explicitly unsupported.
 - **Toolchain rule**: all pre-v1 work is Python managed
   exclusively by `uv` (`uv sync --locked`, `uv run --locked
   ...`); never pip, unmanaged venvs or PYTHONPATH invocations in
@@ -29,6 +29,9 @@
   descriptive names, one responsibility per helper, and the
   README's user workflow and code map kept current when commands
   or safety boundaries change.
+- **Declarative ownership**: ctl generates all managed backend
+  configuration and units from resolved user intent; users should
+  not hand-author vendor files (ADR 009).
 - **Host honesty**: a platform is "supported" only after the
   gate checks have passed on that hardware class; baselines are
   measured, not assumed.
