@@ -2,7 +2,7 @@
 
 Status: accepted. Provenance: [fleet ADR
 022](https://gitlab.com/r3xxar/fw16-ai-inference/-/blob/main/lode/decisions/022-khazlai-ctl-boundary.md)
-(private origin; this ADR is self-contained).
+(the fleet origin remains private; this ADR is self-contained).
 
 ## Context
 
@@ -54,9 +54,9 @@ khazlai-ctl is an independent, portable installer+updater.
 
 ## Explicit non-claims
 
-Only `doctor` exists, and it is a read-only fact reporter. The
-installer, plan, stage/promote and updater are not implemented.
-khazlai-ctl has no tested installer on ANY operating system; the
-Fedora ROCm 7.1.1 figure is only the prior fleet's measured host
-baseline, not evidence that ctl works there. No host OS is
-validated.
+`doctor` (host facts) and `plan` (read-only argv-only plan)
+exist. Stage, verify, promote, rollback and the updater are not
+implemented. khazlai-ctl has no tested installer on ANY
+operating system; the Fedora ROCm 7.1.1 figure is only the prior
+fleet's measured host baseline, not evidence that ctl works
+there. No host OS is validated.

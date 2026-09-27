@@ -14,7 +14,9 @@ ADR
 ## Decision
 
 `build_plan(manifest, source_dir, build_dir)` validates a strict
-JSON schema and returns a plan dict; the CLI prints it.
+logical schema (the manifest may be authored as JSON or TOML;
+ADR 003 governs suffix dispatch and normalization) and returns
+a plan dict; the CLI prints it.
 
 - Schema: exact top keys `schema_version`, `kind`, `channel`,
   `source`, `cmake`, `reference_build`; `schema_version` must be

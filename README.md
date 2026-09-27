@@ -1,8 +1,7 @@
 # khazlai-ctl
 
 Part of the KhazLAI Stack: <https://gitlab.com/khazlabz/khazlai-ctl>.
-Source is Apache-2.0 (`LICENSE`). The GitLab project remains
-private pending explicit publication confirmation.
+Source is Apache-2.0 (`LICENSE`). The GitLab project is public.
 
 A portable local-LLM fleet installer and updater: one tool that
 probes a host, plans, stages, validates, promotes and rolls back
@@ -85,3 +84,12 @@ OS is validated.
 Project memory lives in `lode/`. See `lode/lode-map.md` for the
 map and `lode/decisions/001-khazlai-ctl-boundary.md` for the
 accepted boundary.
+
+## Next extraction seam
+
+Next: read-only verification of the pinned source checkout and
+artifact loader dependencies, without building or installing;
+keep staging, host changes and promotion behind separate
+explicit gates. OS, paths, flags, services, models and route
+choices belong to caller-supplied profiles, never hardcoded
+here.
