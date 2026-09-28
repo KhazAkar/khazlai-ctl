@@ -17,8 +17,9 @@ approved rehearsal completed (FW ADR 031); full parity is not met.
    and verify gateway routes/capabilities/direct-rerank exception
    against the pinned version. Accept offline fixtures plus an
    isolated approved endpoint rehearsal, not unit text only. Status:
-   config generation and lifecycle fixture coverage done (ADR 017);
-   prepared image, real assets and endpoint rehearsal pending.
+   generation and lifecycle fixtures done (ADR 017); prepared-image
+   startup/mount checks and real-input preflight passed (FW ADR 032).
+   Approved endpoint rehearsal remains pending.
 3. Valkey/semantic cache: typed ephemeral/persistent policy, bounded
    caller budgets, a pinned module-enabled image, API compatibility
    and cache identity/invalidation, effective-config inspection; the

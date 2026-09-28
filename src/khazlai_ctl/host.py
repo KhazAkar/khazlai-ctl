@@ -336,7 +336,7 @@ def image_digests(ref, env):
                 "image",
                 "inspect",
                 "--format",
-                "{{json .Id}}",
+                "{{json .ID}}",
                 ref,
             ],
             timeout=30,

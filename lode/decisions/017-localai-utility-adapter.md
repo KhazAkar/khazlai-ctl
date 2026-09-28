@@ -69,7 +69,9 @@ separate packages; nothing assumes the base image ships them.
 Utility services are declaratively generated and lifecycle-managed
 like the gateway. Model/file pins do not establish model fit; CPU
 utility is not admission; the tmpfs is stateless across restarts.
-Live endpoint qualification and image preparation are the next gates.
+Image preparation, offline startup/mount checks and real-input
+preflight passed in the FW16 integration (FW ADR 032). Approved
+live endpoint qualification remains the next gate.
 
 Implementation: `src/khazlai_ctl/localai_schema.py`,
 `localai_config.py`, `unit_text.py` (`localai_container`), wired in

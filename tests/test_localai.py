@@ -515,7 +515,7 @@ class ImageDigestLocalIdTests(unittest.TestCase):
         def fake_capture(argv, **kwargs):
             captured.append(argv)
             fmt = argv[argv.index("--format") + 1]
-            if fmt == "{{json .Id}}":
+            if fmt == "{{json .ID}}":
                 return 0, json.dumps("d" * 64)
             return 1, "unused"
 
@@ -523,7 +523,7 @@ class ImageDigestLocalIdTests(unittest.TestCase):
             self.assertEqual(
                 host.image_digests("sha256:" + "d" * 64, {}), ["sha256:" + "d" * 64]
             )
-        self.assertIn("{{json .Id}}", captured[0])
+        self.assertIn("{{json .ID}}", captured[0])
 
     def test_local_id_variants_and_failures(self):
         for output, expected in (
@@ -1023,7 +1023,7 @@ class LocalaiLifecycleTests(unittest.TestCase):
             "capture",
             lambda argv, **kw: (
                 (0, json.dumps("f" * 64))
-                if "{{json .Id}}" in argv
+                if "{{json .ID}}" in argv
                 else self.manager(argv, **kw)
             ),
         ):
