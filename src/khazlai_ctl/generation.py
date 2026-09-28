@@ -25,10 +25,40 @@ from .unit_text import (
 )
 
 RENDERER_VERSIONS = {
+    "generation": 1,
+    "llama_cpp": 1,
+    "stable_diffusion_cpp": 1,
+    "bifrost": 3,
+}
+LEGACY_RENDERER_VERSIONS = {
+    "generation": 1,
     "llama_cpp": 1,
     "stable_diffusion_cpp": 1,
     "bifrost": 2,
 }
+_SUPPORTED_RENDERER_VERSIONS = {
+    "generation": {1},
+    "llama_cpp": {1},
+    "stable_diffusion_cpp": {1},
+    "bifrost": {2, 3},
+}
+
+
+def select_renderer_versions(components, requested=None):
+    keys = {"generation", *components}
+    if requested is None:
+        requested = {key: RENDERER_VERSIONS[key] for key in keys}
+    if not isinstance(requested, dict) or set(requested) != keys:
+        raise ValueError(
+            "renderer versions must cover the generation and used components exactly"
+        )
+    for key, value in requested.items():
+        if type(value) is not int or value not in _SUPPORTED_RENDERER_VERSIONS.get(
+            key, set()
+        ):
+            raise ValueError(f"unsupported renderer version for {key}")
+    return dict(sorted(requested.items()))
+
 
 ONGOING_BLOCKERS = [
     "session_apply_unqualified_on_live_host",
@@ -86,9 +116,11 @@ def _sorted_models(record, models_by_id):
     return models
 
 
-def _recipe(store_root, name, record, plan_node, device, models, extra):
+def _recipe(
+    store_root, name, record, plan_node, device, models, extra, *, renderer_version
+):
     return {
-        "renderer_version": RENDERER_VERSIONS[record["component"]],
+        "renderer_version": renderer_version,
         "store_root": store_root,
         "stack": name,
         "node": {
@@ -118,6 +150,8 @@ def _service_bundle(
     models,
     plan_routes,
     models_by_id,
+    *,
+    renderer_version,
 ):
     component = record["component"]
     if component == "bifrost":
@@ -127,7 +161,16 @@ def _service_bundle(
         }
     else:
         extra = {}
-    recipe = _recipe(store_root, name, record, plan_node, device, models, extra)
+    recipe = _recipe(
+        store_root,
+        name,
+        record,
+        plan_node,
+        device,
+        models,
+        extra,
+        renderer_version=renderer_version,
+    )
     revision = _document_digest(recipe)
     root = f"{store_root}/services/{name}/{record['id']}/{revision}"
     deps = plan_node["dependencies"]
@@ -170,7 +213,9 @@ def _service_bundle(
             record["listen"],
             record["environment_files"],
             config_path,
-            file_only_startup=record["settings"].get("file_only_startup", False),
+            file_only_startup=record["settings"].get(
+                "file_only_startup", renderer_version >= 3
+            ),
         )
     files.append((definition_path, unit_text))
     entry = {
@@ -284,7 +329,7 @@ def _blocked_report(name, store_root, blockers):
     }
 
 
-def generate_stack(setup: dict, store_root: str) -> dict:
+def generate_stack(setup: dict, store_root: str, *, renderer_versions=None) -> dict:
     _path(store_root, "store_root")
     if any(char in store_root for char in ("\\", '"', "'", ",")):
         _fail("store_root contains unsupported characters")
@@ -301,6 +346,10 @@ def generate_stack(setup: dict, store_root: str) -> dict:
     blockers += check_model_assets(normalized)
     if blockers:
         return _blocked_report(name, store_root, blockers)
+    selected = select_renderer_versions(
+        {record["component"] for record in normalized["services"]},
+        renderer_versions,
+    )
     devices_by_id = normalized["devices_by_id"]
     service_entries = []
     files = []
@@ -317,6 +366,7 @@ def generate_stack(setup: dict, store_root: str) -> dict:
             models,
             plan["routes"],
             normalized["models_by_id"],
+            renderer_version=selected[record["component"]],
         )
         service_entries.append(entry)
         files.extend(unit_files)
@@ -329,7 +379,7 @@ def generate_stack(setup: dict, store_root: str) -> dict:
     target_text = stack_target(name, [entry["unit"] for entry in service_entries])
     generation_id = _document_digest(
         {
-            "schema_version": 1,
+            "schema_version": selected["generation"],
             "name": name,
             "target": normalized["target"],
             "revisions": {entry["id"]: entry["revision"] for entry in service_entries},
@@ -347,6 +397,7 @@ def generate_stack(setup: dict, store_root: str) -> dict:
         "name": name,
         "store_root": store_root,
         "generation_id": generation_id,
+        "renderer_versions": selected,
         "resolved_setup": resolved_setup,
         "resolved_profile": resolved_profile,
         "services": service_entries,

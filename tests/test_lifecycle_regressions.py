@@ -10,7 +10,7 @@ from unittest import mock
 from test_generation import svc
 from test_lifecycle import FakeManager, fixture, patched
 
-from khazlai_ctl import generation_stage, generation_store, host, lifecycle
+from khazlai_ctl import generation, generation_stage, generation_store, host, lifecycle
 
 
 class LifecycleRegressionTests(unittest.TestCase):
@@ -110,14 +110,14 @@ class LifecycleRegressionTests(unittest.TestCase):
                 raise host.HostError("injected start failure")
             return self.manager(argv, **kwargs)
 
-        def verify(setup, store):
+        def verify(setup, store, **kwargs):
             if (
                 attempts
                 and svc(setup, "worker")["settings"]["models"]["chat"]["context_size"]
                 == 4096
             ):
                 return {"status": "failed"}
-            return original_verify(setup, store)
+            return original_verify(setup, store, **kwargs)
 
         with (
             mock.patch.object(host, "capture", manager),
@@ -635,3 +635,404 @@ class RuntimeControlDropinTests(unittest.TestCase):
         self._attach({"50-MemoryHigh.conf": "[Service]\nMemoryHigh=1G\n"})
         self._assert_rejected()
         self._detach()
+
+
+class RendererVersionRetentionTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.fx = fixture(temporary.name)
+        self.setup, self.store, _, self.runtime = self.fx
+        self.manager = FakeManager(self.runtime)
+        patches = ExitStack()
+        self.addCleanup(patches.close)
+        for patcher in patched(self.fx, self.manager):
+            patches.enter_context(patcher)
+        self.root = self.runtime / "khazlai" / "example"
+
+    def _record_path(self, generation_id):
+        return self.root / "generations" / generation_id / "record.json"
+
+    def _record(self, generation_id):
+        return json.loads(self._record_path(generation_id).read_text())
+
+    def _native_pids(self):
+        return {
+            name: self.manager.units[name]["MainPID"]
+            for name in (
+                "khazlai-example.worker.service",
+                "khazlai-example.image-service.service",
+            )
+        }
+
+    def _legacy_apply(self):
+        def legacy_record_bytes(bundle, **kwargs):
+            document = {
+                "kind": "khazlai-session-generation",
+                "schema_version": 1,
+                "generation_id": bundle["generation_id"],
+                "store_root": bundle["store_root"],
+                "resolved_setup": bundle["resolved_setup"],
+                "service_revisions": {
+                    entry["id"]: entry["revision"] for entry in bundle["services"]
+                },
+            }
+            return (
+                json.dumps(
+                    document,
+                    sort_keys=True,
+                    indent=2,
+                    ensure_ascii=False,
+                    allow_nan=False,
+                )
+                + "\n"
+            ).encode("utf-8")
+
+        stage = str(self.runtime.parent / "legacy-stage")
+        with (
+            mock.patch.dict(generation.RENDERER_VERSIONS, {"bifrost": 2}),
+            mock.patch.object(lifecycle.session, "record_bytes", legacy_record_bytes),
+        ):
+            generation_stage.stage_generation(
+                self.setup, self.store, stage, execute=True
+            )
+            generation_store.publish_generation(
+                self.setup, self.store, stage, execute=True
+            )
+            report = lifecycle.apply_stack(self.setup, self.store, execute=True)
+        self.assertEqual(report["status"], "applied", report)
+        return report["generation_id"]
+
+    def test_legacy_v1_record_survives_renderer_upgrade(self):
+        generation_id = self._legacy_apply()
+        record = self._record(generation_id)
+        self.assertEqual(record["schema_version"], 1)
+        self.assertNotIn("renderer_versions", record)
+        record_bytes_before = self._record_path(generation_id).read_bytes()
+        self.assertEqual(lifecycle.stack_status("example")["status"], "observed")
+        self.manager.commands.clear()
+        preview = lifecycle.stop_stack("example")
+        self.assertEqual(preview["status"], "planned", preview)
+        self.assertFalse(
+            any(
+                command[:2] == ["systemctl", "--user"]
+                and command[2] in {"start", "stop", "cancel", "daemon-reload"}
+                for command in self.manager.commands
+            )
+        )
+        self.assertEqual(
+            self._record_path(generation_id).read_bytes(), record_bytes_before
+        )
+
+    def test_apply_v3_gateway_only_and_rollback_restores_v1(self):
+        old_gen = self._legacy_apply()
+        old_gateway_path = (
+            self._record_path(old_gen).parent / "khazlai-example.gateway.container"
+        )
+        old_unit_bytes = old_gateway_path.read_bytes()
+        old_record_bytes = self._record_path(old_gen).read_bytes()
+        natives = self._native_pids()
+
+        stage = str(self.runtime.parent / "candidate-stage")
+        generation_stage.stage_generation(self.setup, self.store, stage, execute=True)
+        generation_store.publish_generation(self.setup, self.store, stage, execute=True)
+
+        preview = lifecycle.apply_stack(
+            self.setup, self.store, services=["worker"], execute=False
+        )
+        self.assertEqual(preview["status"], "blocked", preview)
+        self.assertEqual(preview["outside_scope"], ["gateway"])
+
+        self.manager.commands.clear()
+        gw_preview = lifecycle.apply_stack(
+            self.setup, self.store, services=["gateway"], execute=False
+        )
+        self.assertEqual(gw_preview["changed_services"], ["gateway"])
+        self.assertFalse(
+            any(
+                c[:2] == ["systemctl", "--user"]
+                and c[2] in {"start", "stop", "cancel", "daemon-reload"}
+                for c in self.manager.commands
+            )
+        )
+
+        report = lifecycle.apply_stack(
+            self.setup, self.store, services=["gateway"], execute=True
+        )
+        self.assertEqual(report["status"], "applied", report)
+        self.assertNotEqual(report["generation_id"], old_gen)
+        v3_gen = report["generation_id"]
+        # only the gateway unit was stopped/restarted
+        writes = [
+            c
+            for c in self.manager.commands
+            if c[:2] == ["systemctl", "--user"]
+            and c[2] in {"start", "stop", "cancel", "daemon-reload"}
+        ]
+        self.assertEqual(
+            writes,
+            [
+                ["systemctl", "--user", "stop", "khazlai-example.gateway.service"],
+                ["systemctl", "--user", "daemon-reload"],
+                ["systemctl", "--user", "start", "khazlai-example.gateway.service"],
+            ],
+        )
+        self.assertEqual(self._native_pids(), natives)
+        record = self._record(v3_gen)
+        self.assertEqual(record["schema_version"], 2)
+        self.assertEqual(
+            record["renderer_versions"],
+            {"bifrost": 3, "generation": 1, "llama_cpp": 1, "stable_diffusion_cpp": 1},
+        )
+
+        self.manager.commands.clear()
+        back_preview = lifecycle.rollback_stack("example")
+        self.assertEqual(back_preview["status"], "planned", back_preview)
+        self.assertEqual(back_preview["generation_id"], old_gen)
+        self.assertEqual(back_preview["changed_services"], ["gateway"])
+        self.assertFalse(
+            any(
+                c[:2] == ["systemctl", "--user"]
+                and c[2] in {"start", "stop", "cancel", "daemon-reload"}
+                for c in self.manager.commands
+            )
+        )
+
+        back = lifecycle.rollback_stack("example", execute=True)
+        self.assertEqual(back["status"], "rolled_back", back)
+        self.assertEqual(back["generation_id"], old_gen)
+        writes = [
+            c
+            for c in self.manager.commands
+            if c[:2] == ["systemctl", "--user"]
+            and c[2] in {"start", "stop", "cancel", "daemon-reload"}
+        ]
+        self.assertEqual(
+            writes,
+            [
+                ["systemctl", "--user", "stop", "khazlai-example.gateway.service"],
+                ["systemctl", "--user", "daemon-reload"],
+                ["systemctl", "--user", "start", "khazlai-example.gateway.service"],
+            ],
+        )
+        self.assertEqual(self._native_pids(), natives)
+        self.assertEqual(old_gateway_path.read_bytes(), old_unit_bytes)
+        self.assertEqual(self._record_path(old_gen).read_bytes(), old_record_bytes)
+        self.assertEqual(os.readlink(self.root / ".previous").split("/")[-1], v3_gen)
+        # legacy session is usable for reads and owned stop after upgrade
+        with lifecycle.locked_session("example"):
+            pass
+        self.assertEqual(
+            lifecycle.stack_logs("example", "gateway")["status"], "logs_read"
+        )
+        self.assertEqual(
+            lifecycle.stop_stack("example", execute=True)["status"], "stopped"
+        )
+
+    def test_rollback_preview_and_execute_return_to_v3(self):
+        old_gen = self._legacy_apply()
+        stage = str(self.runtime.parent / "candidate-stage")
+        generation_stage.stage_generation(self.setup, self.store, stage, execute=True)
+        generation_store.publish_generation(self.setup, self.store, stage, execute=True)
+        report = lifecycle.apply_stack(
+            self.setup, self.store, services=["gateway"], execute=True
+        )
+        self.assertEqual(report["status"], "applied", report)
+        v3_gen = report["generation_id"]
+        natives = self._native_pids()
+        # now rollback to v1, then forward-rollback to v3
+        self.assertEqual(
+            lifecycle.rollback_stack("example", execute=True)["status"],
+            "rolled_back",
+        )
+        self.assertEqual(os.readlink(self.root / ".current").split("/")[-1], old_gen)
+        preview = lifecycle.rollback_stack("example")
+        self.assertEqual(preview["status"], "planned", preview)
+        self.assertEqual(preview["generation_id"], v3_gen)
+        forward = lifecycle.rollback_stack("example", execute=True)
+        self.assertEqual(forward["status"], "rolled_back", forward)
+        self.assertEqual(forward["generation_id"], v3_gen)
+        self.assertEqual(self._native_pids(), natives)
+        self.assertEqual(
+            lifecycle.stop_stack("example", execute=True)["status"], "stopped"
+        )
+
+    def test_record_version_tampering_fails_closed(self):
+        generation_id = self._legacy_apply()
+        path = self._record_path(generation_id)
+        original = path.read_bytes()
+        record = json.loads(original)
+        legacy_map = {
+            "generation": 1,
+            "llama_cpp": 1,
+            "stable_diffusion_cpp": 1,
+            "bifrost": 2,
+        }
+        cases = [
+            {**record, "schema_version": 2},
+            {**record, "schema_version": 2, "renderer_versions": None},
+            {
+                **record,
+                "schema_version": 2,
+                "renderer_versions": {**legacy_map, "extra": 1},
+            },
+            {
+                **record,
+                "schema_version": 2,
+                "renderer_versions": {**legacy_map, "bifrost": 999},
+            },
+            {
+                **record,
+                "schema_version": 2,
+                "renderer_versions": {**legacy_map, "generation": True},
+            },
+            {**record, "schema_version": True},
+            {**record, "schema_version": 3},
+            {**record, "schema_version": "2"},
+        ]
+        for tampered in cases:
+            with self.subTest(
+                schema=tampered.get("schema_version"),
+                rv=tampered.get("renderer_versions"),
+            ):
+                tampered_bytes = json.dumps(tampered).encode()
+                path.write_bytes(tampered_bytes)
+                self.manager.commands.clear()
+                self.assertEqual(lifecycle.stack_status("example")["status"], "failed")
+                self.assertEqual(
+                    lifecycle.stop_stack("example", execute=True)["status"],
+                    "failed",
+                )
+                self.assertFalse(
+                    any(
+                        command[:2] == ["systemctl", "--user"]
+                        and command[2] in {"start", "stop", "cancel", "daemon-reload"}
+                        for command in self.manager.commands
+                    )
+                )
+                self.assertEqual(path.read_bytes(), tampered_bytes)
+        path.write_bytes(original)
+        self.assertEqual(lifecycle.stack_status("example")["status"], "observed")
+
+    def test_tampered_previous_record_blocks_rollback(self):
+        self._legacy_apply()
+        stage = str(self.runtime.parent / "candidate-stage")
+        generation_stage.stage_generation(self.setup, self.store, stage, execute=True)
+        generation_store.publish_generation(self.setup, self.store, stage, execute=True)
+        report = lifecycle.apply_stack(
+            self.setup, self.store, services=["gateway"], execute=True
+        )
+        self.assertEqual(report["status"], "applied", report)
+        previous = os.readlink(self.root / ".previous").split("/")[-1]
+        path = self._record_path(previous)
+        tampered = json.loads(path.read_text())
+        legacy_map = {
+            "generation": 1,
+            "llama_cpp": 1,
+            "stable_diffusion_cpp": 1,
+            "bifrost": 999,
+        }
+        tampered["renderer_versions"] = legacy_map
+        path.write_text(json.dumps(tampered))
+        self.manager.commands.clear()
+        result = lifecycle.rollback_stack("example", execute=True)
+        self.assertEqual(result["status"], "failed", result)
+        self.assertFalse(
+            any(
+                command[:2] == ["systemctl", "--user"]
+                and command[2] in {"start", "stop", "cancel", "daemon-reload"}
+                for command in self.manager.commands
+            )
+        )
+        self.assertEqual(
+            os.readlink(self.root / ".current").split("/")[-1],
+            report["generation_id"],
+        )
+
+    def test_failed_v3_apply_recovers_to_legacy_v1(self):
+        old_gen = self._legacy_apply()
+        old_gateway_bytes = (
+            self._record_path(old_gen).parent / "khazlai-example.gateway.container"
+        ).read_bytes()
+        stage = str(self.runtime.parent / "candidate-stage")
+        generation_stage.stage_generation(self.setup, self.store, stage, execute=True)
+        generation_store.publish_generation(self.setup, self.store, stage, execute=True)
+
+        real_manager = self.manager
+        fired = []
+
+        def fail_once(argv, **kwargs):
+            if not fired and argv == [
+                "systemctl",
+                "--user",
+                "start",
+                "khazlai-example.gateway.service",
+            ]:
+                fired.append(True)
+                return 1, "gateway start failed"
+            return real_manager(argv, **kwargs)
+
+        original_verify = lifecycle.verify_store
+        store_fired = []
+
+        def fail_store(setup, store, **kwargs):
+            if not store_fired and len(fired) == 1:
+                store_fired.append(True)
+                return {"status": "failed"}
+            return original_verify(setup, store, **kwargs)
+
+        with (
+            mock.patch.object(host, "capture", fail_once),
+            mock.patch.object(lifecycle, "verify_store", fail_store),
+        ):
+            report = lifecycle.apply_stack(self.setup, self.store, execute=True)
+        self.assertEqual(report["status"], "failed", report)
+        self.assertTrue((self.root / "pending.json").exists())
+
+        preview = lifecycle.recover_stack("example")
+        self.assertEqual(preview["status"], "planned", preview)
+        report = lifecycle.recover_stack("example", execute=True)
+        self.assertEqual(report["status"], "recovered", report)
+        self.assertFalse((self.root / "pending.json").exists())
+        self.assertEqual(os.readlink(self.root / ".current").split("/")[-1], old_gen)
+        self.assertEqual(
+            (
+                self._record_path(old_gen).parent / "khazlai-example.gateway.container"
+            ).read_bytes(),
+            old_gateway_bytes,
+        )
+        gateway = self.manager.units["khazlai-example.gateway.service"]
+        self.assertEqual(gateway["ActiveState"], "active")
+        self.assertEqual(lifecycle.stack_status("example")["status"], "observed")
+
+    def test_record_bytes_rejects_malformed_renderer_map(self):
+        from test_generation import pure_generate as gen_pure
+        from test_generation import setup_profile as gen_profile
+
+        from khazlai_ctl import session_io
+
+        bundle = gen_pure(gen_profile())
+        legacy = {
+            "generation": 1,
+            "llama_cpp": 1,
+            "stable_diffusion_cpp": 1,
+            "bifrost": 2,
+        }
+        bad_maps = [
+            {},  # empty
+            None,  # null
+            {**legacy, "extra": 1},  # extra key
+            {**legacy, "bifrost": True},  # bool version
+            {"generation": 1, "llama_cpp": 1},  # missing components
+        ]
+        for schema in (1, 2):
+            for bad in bad_maps:
+                tampered = {**bundle, "renderer_versions": bad}
+                with (
+                    self.subTest(schema=schema, bad=bad),
+                    self.assertRaises(lifecycle.archive.ArchiveError),
+                ):
+                    session_io.record_bytes(tampered, schema_version=schema)
+        # a v3 bundle cannot be serialized as a v1 record
+        with self.assertRaises(lifecycle.archive.ArchiveError):
+            session_io.record_bytes(bundle, schema_version=1)

@@ -63,6 +63,11 @@
 - `decisions/015-bench-evidence-and-tuning.md` -- deployment context ->
   bench evidence -> reviewed tuning; consumer boundary accepted,
   minimum contract; adapters unimplemented
+- `decisions/016-renderer-version-retention.md` -- recorded renderer
+  versions keep historical generations verifiable/recoverable across
+  ctl upgrades; bifrost v2/v3 exercise the mechanism
+- `migration-plan.md` -- dependency-ordered migration readiness plan
+  (renderer retention through full-fleet rehearsal)
 
 ## Not in this repo
 

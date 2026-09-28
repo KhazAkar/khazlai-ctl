@@ -51,17 +51,58 @@ def unit_files(bundle):
     return files
 
 
-def record_bytes(bundle):
-    return layout.canonical(
-        {
-            "kind": GENERATION_KIND,
-            "schema_version": 1,
-            "generation_id": bundle["generation_id"],
-            "store_root": bundle["store_root"],
-            "resolved_setup": bundle["resolved_setup"],
-            "service_revisions": {s["id"]: s["revision"] for s in bundle["services"]},
+def recorded_bundle(record):
+    from .generation import LEGACY_RENDERER_VERSIONS, generate_stack
+
+    version = record.get("schema_version")
+    if type(version) is not int or version not in (1, 2):
+        raise archive.ArchiveError("unsupported session generation record version")
+    if version == 1:
+        components = {
+            service["component"] for service in record["resolved_setup"]["services"]
         }
+        renderers = {
+            key: LEGACY_RENDERER_VERSIONS[key] for key in {"generation", *components}
+        }
+    else:
+        renderers = record.get("renderer_versions")
+        if not isinstance(renderers, dict):
+            raise archive.ArchiveError("recorded renderer versions missing")
+    return generate_stack(
+        record["resolved_setup"], record["store_root"], renderer_versions=renderers
     )
+
+
+def record_bytes(bundle, *, schema_version=2):
+    from .generation import LEGACY_RENDERER_VERSIONS, select_renderer_versions
+
+    if type(schema_version) is not int or schema_version not in (1, 2):
+        raise archive.ArchiveError("unsupported session record schema version")
+    raw_versions = bundle.get("renderer_versions")
+    if not isinstance(raw_versions, dict):
+        raise archive.ArchiveError("invalid bundle renderer versions")
+    components = {entry["component"] for entry in bundle["services"]}
+    try:
+        renderers = select_renderer_versions(components, raw_versions)
+    except (ValueError, TypeError) as exc:
+        raise archive.ArchiveError("invalid bundle renderer versions") from exc
+    record = {
+        "kind": GENERATION_KIND,
+        "schema_version": schema_version,
+        "generation_id": bundle["generation_id"],
+        "store_root": bundle["store_root"],
+        "resolved_setup": bundle["resolved_setup"],
+        "service_revisions": {s["id"]: s["revision"] for s in bundle["services"]},
+    }
+    if schema_version == 2:
+        record["renderer_versions"] = renderers
+    else:
+        legacy = {
+            key: LEGACY_RENDERER_VERSIONS[key] for key in {"generation", *components}
+        }
+        if renderers != legacy:
+            raise archive.ArchiveError("bundle does not match legacy renderer versions")
+    return layout.canonical(record)
 
 
 def marker_bytes(name, store_root):
@@ -590,6 +631,10 @@ def prepare_generation(root_fd, bundle, rename):
             root_fd, ("generations", generation_id)
         ) as existing:
             if existing is not None:
+                record = load_generation_record(root_fd, generation_id)
+                expected["record.json"] = record_bytes(
+                    bundle, schema_version=record["schema_version"]
+                )
                 names = set(expected)
                 archive.check_names(existing, names, "generation")
                 for filename, content in expected.items():
@@ -643,11 +688,9 @@ def load_generation_record(root_fd, generation_id):
             or record.get("generation_id") != generation_id
         ):
             raise archive.ArchiveError("generation record mismatch")
-        from .generation import generate_stack
-
         marker = marker_document(root_fd)
         try:
-            bundle = generate_stack(record["resolved_setup"], record["store_root"])
+            bundle = recorded_bundle(record)
         except (ValueError, TypeError, KeyError) as exc:
             raise archive.ArchiveError("generation setup malformed") from exc
         if (
@@ -655,10 +698,10 @@ def load_generation_record(root_fd, generation_id):
             or record["store_root"] != marker["store_root"]
         ):
             raise archive.ArchiveError("generation does not belong to session")
-        if data != record_bytes(bundle):
-            raise archive.ArchiveError("generation record bytes differ")
         if bundle["status"] != "generated_unverified":
             raise archive.ArchiveError("recorded generation no longer supported")
+        if data != record_bytes(bundle, schema_version=record["schema_version"]):
+            raise archive.ArchiveError("generation record bytes differ")
         expected = {
             **{
                 name: content.encode("utf-8")

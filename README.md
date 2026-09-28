@@ -168,7 +168,7 @@ their library closure. Default is read-only preview;
 (read-only tree, shared 30 s `--timeout`, 64 KiB caps, stage
 unchanged). Not a model load or GPU check.
 
-### 6. Session lifecycle for the standalone trio (ADR 014)
+### 6. Session lifecycle for the standalone trio (ADR 014, records in ADR 016)
 
 ```sh
 uv run --locked khazlai preflight --setup /path/to/setup.toml \
@@ -236,8 +236,8 @@ in `src/khazlai_ctl/`. Read order:
   native pin checks (ADR 012) and store publication (ADR 013).
 - `host.py`, `session_io.py`, `preflight.py`, `lifecycle.py`:
   bounded host calls, session state, input/host gates and session
-  orchestration (ADR 014); `plan.py`/`verify.py`: build argv +
-  source proof.
+  orchestration (ADR 014); generation records retain renderer
+  versions (ADR 016); `plan.py`/`verify.py`: build argv + proof.
 - `artifact_manifest.py`, `elf_reader.py`, `artifacts.py`: pins
   and static ELF analysis (specialized binary handling).
 - `stage.py` (orchestration), `stage_snapshot.py` (snapshot),

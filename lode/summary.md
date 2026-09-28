@@ -55,8 +55,9 @@ stack on Linux hosts. Migration and generalization are incomplete.
   `rollback`, `stop`, `recover`, `status`, `logs` over
   `$XDG_RUNTIME_DIR/khazlai/<stack>` state with pending journal +
   cooperative flock (`host.py`/`session_io.py`/`preflight.py`/
-  `lifecycle.py`); fixture coverage plus an approved FW16 session/API/
-  chat-only rollback rehearsal; no boot enablement or full-fleet qualification.
+  `lifecycle.py`); an approved FW16 session/API/chat-only rollback
+  rehearsal passed; records retain renderer versions; no boot
+  enablement or full-fleet qualification.
 - `plan-stack` implemented (`stack_schema.py`, `stack_plan.py`,
   `stack_changes.py`, `cli.py`): strict `local_ai_stack` profile
   validation plus a pure deterministic plan; never renders,
@@ -106,25 +107,24 @@ stack on Linux hosts. Migration and generalization are incomplete.
 
 The build profile covers llama.cpp HIP only. The default trio now
 has configuration generation, readiness checks and session lifecycle.
-ROCm provisioning, utility/cache/admission coverage and live model/GPU
-qualification remain incomplete. Additional migration candidates
-must be inventoried from the original implementation before
-porting. The migration source is
+ROCm provisioning, utility/cache/admission and live model/GPU
+qualification remain incomplete. Additional migration candidates must
+be inventoried from the original implementation before porting. The
+migration source is
 <https://gitlab.com/r3xxar/fw16-ai-inference>, locally cloned as
 `local-llm-setup`; these names refer to the same repository.
 
 ## Migration readiness (delivery goal)
 
 The goal is readiness to begin moving the current fleet from
-`fw16-ai-inference` to ctl, not merely a collection of build and
-verification commands. This goal is NOT met yet. Publishing
-checkpoints does not authorize the production cutover.
+`fw16-ai-inference` to ctl, not merely build and verification
+commands. This goal is NOT met yet. Publishing checkpoints does not
+authorize the production cutover.
 
 The first acceptance target is the current Fedora deployment.
 Ubuntu, Docker, podman-static, full LocalAI mode and the future
-LiteLLM alternative remain tracked targets; unvalidated adapters
-must stay explicitly unsupported, not silently simulated. They
-need not block the first migration unless selected for that fleet.
+LiteLLM remain optional targets; unsupported adapters stay blocked
+and do not gate this fleet unless selected.
 
 Implemented foundation: pinned-source and static-artifact gates,
 isolated staging/build, bounded startup checks, lightweight CLI.
@@ -161,8 +161,8 @@ Remaining acceptance blockers:
   secrets/weights handling, cutover prerequisites, observable
   failures and an intact old deployment until cutover is approved.
 
-Next: utility/cache/admission coverage, bench exchange (ADR 015) and
-guided setup (ADR 009); no resident manager.
+Next: utility/cache/admission coverage per `migration-plan.md`
+(step 2 onward); no resident manager.
 
 ## Migration inventory
 

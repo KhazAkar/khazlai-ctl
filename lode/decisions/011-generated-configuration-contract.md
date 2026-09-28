@@ -49,8 +49,9 @@ payloads pin their artifact manifest:
 - `bifrost` settings are `{}` or exactly `file_only_startup`
   (bool): `true` renders `BIFROST_SKIP_WRITE_CHECK=1` plus a bounded
   restart burst, keeping read-only root/config and both DB stores
-  disabled; the FW16 producer selects it. An absent key retains the
-  legacy generation bytes and revision hashes.
+  disabled; the FW16 producer selects it. Renderer 2 keeps absent
+  as `false` (legacy bytes); renderer 3 defaults absent to `true`
+  (ADR 016).
 - `localai`/`valkey` settings are exactly `{}`; they are parsed but
   currently block generation.
 

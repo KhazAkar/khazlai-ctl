@@ -59,12 +59,12 @@ def setup_profile():
 STORE = "/srv/khazlai-store"
 
 
-def expect_invalid(setup, store=STORE):
+def expect_invalid(setup, store=STORE, renderer_versions=None):
     with unittest.TestCase().assertRaises((ValueError, TypeError)):
-        generation.generate_stack(setup, store)
+        generation.generate_stack(setup, store, renderer_versions=renderer_versions)
 
 
-def pure_generate(setup, store=STORE):
+def pure_generate(setup, store=STORE, renderer_versions=None):
     with (
         mock.patch("builtins.open") as opened,
         mock.patch.object(Path, "open") as path_open,
@@ -76,7 +76,9 @@ def pure_generate(setup, store=STORE):
         mock.patch("socket.socket") as socket_call,
         mock.patch("os.environ") as environ,
     ):
-        report = generation.generate_stack(setup, store)
+        report = generation.generate_stack(
+            setup, store, renderer_versions=renderer_versions
+        )
     for probe in (opened, path_open, read, stat_call, resolve, spawned, popen):
         probe.assert_not_called()
     socket_call.assert_not_called()
@@ -326,7 +328,13 @@ class GeneratedBundleTests(unittest.TestCase):
         self.assertEqual(report["status"], "generated_unverified")
 
     def test_bifrost_empty_settings_keeps_legacy_bytes(self):
-        report = pure_generate(setup_profile())
+        legacy = {
+            "generation": 1,
+            "llama_cpp": 1,
+            "stable_diffusion_cpp": 1,
+            "bifrost": 2,
+        }
+        report = pure_generate(setup_profile(), renderer_versions=legacy)
         gateway = node(report, "gateway")
 
         self.assertEqual(report["generation_id"], LEGACY_GATEWAY["generation_id"])
@@ -1310,25 +1318,98 @@ class KindCoverageTests(unittest.TestCase):
 
 
 class RendererVersionTests(unittest.TestCase):
-    def test_bifrost_v2_changes_only_gateway_revision(self):
-        from unittest import mock
+    def _versions(self, bifrost=3, generation=1):
+        return {
+            "generation": generation,
+            "llama_cpp": 1,
+            "stable_diffusion_cpp": 1,
+            "bifrost": bifrost,
+        }
 
-        from khazlai_ctl import generation as gen_module
+    def test_default_selects_latest_supported(self):
+        report = pure_generate(setup_profile())
+        self.assertEqual(
+            report["renderer_versions"],
+            self._versions(bifrost=3),
+        )
+        unit = file_at(report, node(report, "gateway")["definition"])["content"]
+        self.assertIn('Environment="BIFROST_SKIP_WRITE_CHECK=1"', unit)
+        self.assertIn("StartLimitIntervalSec=60", unit)
 
-        setup = setup_profile()
-        current = generation.generate_stack(setup, "/srv/store")
-        with mock.patch.dict(gen_module.RENDERER_VERSIONS, {"bifrost": 1}):
-            old = generation.generate_stack(setup, "/srv/store")
-        gw_new = next(s for s in current["services"] if s["id"] == "gateway")
-        gw_old = next(s for s in old["services"] if s["id"] == "gateway")
-        self.assertNotEqual(gw_new["revision"], gw_old["revision"])
-        self.assertNotEqual(current["generation_id"], old["generation_id"])
+    def test_renderer_v2_keeps_legacy_gateway_flags_absent(self):
+        legacy = {
+            "generation": 1,
+            "llama_cpp": 1,
+            "stable_diffusion_cpp": 1,
+            "bifrost": 2,
+        }
+        report = pure_generate(setup_profile(), renderer_versions=legacy)
+        unit = file_at(report, node(report, "gateway")["definition"])["content"]
+        self.assertNotIn("BIFROST_SKIP_WRITE_CHECK", unit)
+        self.assertNotIn("StartLimitIntervalSec", unit)
+
+    def test_only_gateway_revision_changes_between_v2_and_v3(self):
+        v2 = pure_generate(setup_profile(), renderer_versions=self._versions(2))
+        v3 = pure_generate(setup_profile(), renderer_versions=self._versions(3))
         for sid in ("worker", "image-service"):
-            self.assertEqual(
-                next(s["revision"] for s in current["services"] if s["id"] == sid),
-                next(s["revision"] for s in old["services"] if s["id"] == sid),
-            )
-        self.assertEqual(gen_module.RENDERER_VERSIONS["bifrost"], 2)
+            self.assertEqual(node(v2, sid)["revision"], node(v3, sid)["revision"])
+        self.assertNotEqual(
+            node(v2, "gateway")["revision"], node(v3, "gateway")["revision"]
+        )
+        self.assertNotEqual(v2["generation_id"], v3["generation_id"])
+
+    def test_explicit_setting_overrides_version_default(self):
+        for flag in (True, False):
+            for ver in (2, 3):
+                setup = setup_profile()
+                svc(setup, "gateway")["settings"] = {"file_only_startup": flag}
+                report = pure_generate(setup, renderer_versions=self._versions(ver))
+                unit = file_at(report, node(report, "gateway")["definition"])["content"]
+                self.assertEqual(
+                    'Environment="BIFROST_SKIP_WRITE_CHECK=1"' in unit,
+                    flag,
+                    f"v{ver} flag={flag}",
+                )
+
+    def test_unsupported_or_malformed_versions_rejected(self):
+        setup = setup_profile()
+        cases = [
+            {"generation": 1, "llama_cpp": 1, "stable_diffusion_cpp": 1, "bifrost": 1},
+            {
+                "generation": 1,
+                "llama_cpp": 1,
+                "stable_diffusion_cpp": 1,
+                "bifrost": 999,
+            },
+            {"generation": 2, "llama_cpp": 1, "stable_diffusion_cpp": 1, "bifrost": 3},
+            {"llama_cpp": 1, "stable_diffusion_cpp": 1, "bifrost": 3},
+            {**self._versions(), "unused_extra": 1},
+            {**self._versions(), "bifrost": "3"},
+            {**self._versions(), "bifrost": True},
+        ]
+        for versions in cases:
+            with self.subTest(versions=versions):
+                expect_invalid(setup, renderer_versions=versions)
+        # Non-dict explicit requests fail; None selects defaults.
+        for bad in ("latest", 3, ["a"]):
+            with (
+                self.subTest(bad=bad),
+                self.assertRaises((ValueError, TypeError)),
+            ):
+                pure_generate(setup, renderer_versions=bad)
+
+    def test_returned_map_is_independent_copy(self):
+        requested = self._versions(2)
+        selected = generation.select_renderer_versions(
+            {"llama_cpp", "stable_diffusion_cpp", "bifrost"}, requested
+        )
+        self.assertEqual(
+            selected,
+            {"generation": 1, "llama_cpp": 1, "stable_diffusion_cpp": 1, "bifrost": 2},
+        )
+        selected["bifrost"] = 99
+        self.assertEqual(generation.RENDERER_VERSIONS["bifrost"], 3)
+        self.assertEqual(requested["bifrost"], 2)
 
 
 if __name__ == "__main__":

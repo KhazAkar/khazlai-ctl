@@ -420,12 +420,12 @@ def publish_generation(
         return _interrupted(report, store_root)
 
 
-def verify_store(setup: dict, store_root: str) -> dict:
+def verify_store(setup: dict, store_root: str, *, renderer_versions=None) -> dict:
     _path(store_root, "store_root")
     _utf8(store_root, "store_root")
     report = None
     try:
-        bundle = generate_stack(setup, store_root)
+        bundle = generate_stack(setup, store_root, renderer_versions=renderer_versions)
         report = _report("verify_store", store_root, None, bundle, False)
         if bundle["status"] != "generated_unverified":
             report["status"] = "blocked"

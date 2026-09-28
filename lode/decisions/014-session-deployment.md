@@ -166,3 +166,5 @@ The initial pending operation recovered after the typed-property fix.
 The successful sequence preserved image/gateway process identities
 through the chat change and rollback, then stopped the owned trio.
 This is not a benchmark score, universal model-fit claim or fleet cutover.
+Recorded generations pin their renderer versions so later ctl upgrades
+cannot silently reinterpret them (ADR 016).

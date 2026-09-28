@@ -658,11 +658,7 @@ def _recover_session(state, runtime, name, env, report, timeout, *, execute=True
     new_links = pending["new_links"]
     root_fd = state["root_fd"]
     new_record = session.load_generation_record(root_fd, new)
-    new_bundle = (
-        generate_stack(new_record["resolved_setup"], new_record["store_root"])
-        if new_record
-        else None
-    )
+    new_bundle = session.recorded_bundle(new_record) if new_record else None
     if new_bundle:
         pf.check_quadlet_conflicts(
             runtime,
@@ -672,9 +668,7 @@ def _recover_session(state, runtime, name, env, report, timeout, *, execute=True
     old_bundle = None
     if old:
         old_record = session.load_generation_record(root_fd, old)
-        old_bundle = generate_stack(
-            old_record["resolved_setup"], old_record["store_root"]
-        )
+        old_bundle = session.recorded_bundle(old_record)
     known = set(_unit_names(new_bundle))
     expected_links = set(session.unit_files(new_bundle)) if old is None else set()
     if (
@@ -769,7 +763,11 @@ def _recover_session(state, runtime, name, env, report, timeout, *, execute=True
     if rc != 0:
         raise host.HostError("daemon-reload failed during recovery")
     if old_bundle is not None:
-        store = verify_store(old_record["resolved_setup"], old_record["store_root"])
+        store = verify_store(
+            old_record["resolved_setup"],
+            old_record["store_root"],
+            renderer_versions=old_bundle["renderer_versions"],
+        )
         if store["status"] != "store_verified":
             raise archive.ArchiveError("previous configuration store not verified")
         pf.check_inputs(old_bundle, old_record["store_root"], runtime, env)
@@ -819,9 +817,7 @@ def _execute_apply(
     old_bundle = None
     if current_gen:
         old_record = session.load_generation_record(root_fd, current_gen)
-        old_bundle = generate_stack(
-            old_record["resolved_setup"], old_record["store_root"]
-        )
+        old_bundle = session.recorded_bundle(old_record)
         if old_bundle is None:
             raise archive.ArchiveError("current generation invalid")
         if _topology_shape(old_bundle) != _topology_shape(bundle):
@@ -970,8 +966,10 @@ def _apply_common(
     timeout,
     report,
     held=None,
+    *,
+    renderer_versions=None,
 ):
-    bundle = generate_stack(setup, store_root)
+    bundle = generate_stack(setup, store_root, renderer_versions=renderer_versions)
     report["name"] = bundle["name"]
     report["generation_id"] = bundle["generation_id"]
     if bundle["status"] != "generated_unverified":
@@ -983,7 +981,11 @@ def _apply_common(
         )
     _trio(bundle)
     _validate_services(services, bundle)
-    store = verify_store(setup, store_root)
+    store = (
+        verify_store(setup, store_root, renderer_versions=renderer_versions)
+        if renderer_versions is not None
+        else verify_store(setup, store_root)
+    )
     if store["status"] != "store_verified":
         return _failed(report, store_root, "configuration store not verified")
     if held is None:
@@ -1026,9 +1028,7 @@ def _apply_common(
                 record = session.load_generation_record(state["root_fd"], current_gen)
                 if record is None:
                     raise archive.ArchiveError("current generation record missing")
-                old_bundle = generate_stack(
-                    record["resolved_setup"], record["store_root"]
-                )
+                old_bundle = session.recorded_bundle(record)
                 session.verify_registration(runtime, bundle["name"], old_bundle)
             blocked = _topology_blocked(report, bundle["name"], old_bundle, bundle)
             if blocked is not None:
@@ -1197,9 +1197,7 @@ def preflight(setup: dict, store_root: str) -> dict:
                     record = session.load_generation_record(
                         state["root_fd"], state["current"]
                     )
-                    old_bundle = generate_stack(
-                        record["resolved_setup"], record["store_root"]
-                    )
+                    old_bundle = session.recorded_bundle(record)
                     blocked = _topology_blocked(
                         report, bundle["name"], old_bundle, bundle
                     )
@@ -1298,7 +1296,7 @@ def stop_stack(
             if not current_gen:
                 return _failed(report, name, "no current selection")
             record = session.load_generation_record(state["root_fd"], current_gen)
-            bundle = generate_stack(record["resolved_setup"], record["store_root"])
+            bundle = session.recorded_bundle(record)
             report["generation_id"] = current_gen
             report["previous_generation_id"] = state["previous"]
             _validate_services(services, bundle)
@@ -1414,16 +1412,16 @@ def rollback_stack(name: str, *, execute: bool = False, timeout: float = 120) ->
             record = session.load_generation_record(state["root_fd"], previous_gen)
             if record is None:
                 raise archive.ArchiveError("previous generation record missing")
-            prior_setup = record["resolved_setup"]
-            prior_store = record["store_root"]
+            prior_bundle = session.recorded_bundle(record)
             inner = _apply_common(
-                prior_setup,
-                prior_store,
+                record["resolved_setup"],
+                record["store_root"],
                 None,
                 execute,
                 timeout,
                 _report("rollback", name, execute),
                 held=(state, runtime, env),
+                renderer_versions=prior_bundle["renderer_versions"],
             )
             if inner["status"] == "applied":
                 inner["status"] = "rolled_back"
@@ -1457,7 +1455,7 @@ def stack_status(name: str) -> dict:
             record = session.load_generation_record(state["root_fd"], current_gen)
             if record is None:
                 return _failed(report, name, "current generation record missing")
-            bundle = generate_stack(record["resolved_setup"], record["store_root"])
+            bundle = session.recorded_bundle(record)
             session.verify_registration(runtime, name, bundle)
             report["generation_id"] = current_gen
             report["previous_generation_id"] = state["previous"]
@@ -1511,7 +1509,7 @@ def stack_logs(name: str, service: str, *, lines: int = 100) -> dict:
             if not current_gen:
                 return _failed(report, name, "no current selection")
             record = session.load_generation_record(state["root_fd"], current_gen)
-            bundle = generate_stack(record["resolved_setup"], record["store_root"])
+            bundle = session.recorded_bundle(record)
             session.verify_registration(runtime, name, bundle)
             known = {s["id"]: s["unit"] for s in bundle["services"]}
             if service not in known:
@@ -1561,6 +1559,6 @@ def locked_session(name: str):
         )
         if record is None:
             raise archive.ArchiveError("no current generation record")
-        bundle = generate_stack(record["resolved_setup"], record["store_root"])
+        bundle = session.recorded_bundle(record)
         session.verify_registration(runtime, name, bundle)
         yield None
