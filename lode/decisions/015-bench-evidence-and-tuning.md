@@ -24,7 +24,7 @@ by fw16-ai-inference ADR 028. It defines immutable `bench_setup` and
 `bench_evidence` descriptors bound by exact-byte SHA-256, explicit
 coverage, setup/workload identity, measurement units and limitations.
 This ADR does not claim those exchange commands exist today.
-Canonical contract reviewed at bench commit `7cc619e`.
+Canonical contract reviewed at bench commit `bfba63d`.
 
 ctl imports evidence read-only, rejects stale/mismatched/incomplete
 evidence for the relevant objective and preserves user choices.

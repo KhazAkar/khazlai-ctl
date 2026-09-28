@@ -55,8 +55,8 @@ stack on Linux hosts. Migration and generalization are incomplete.
   `rollback`, `stop`, `recover`, `status`, `logs` over
   `$XDG_RUNTIME_DIR/khazlai/<stack>` state with pending journal +
   cooperative flock (`host.py`/`session_io.py`/`preflight.py`/
-  `lifecycle.py`); fake-manager fixtures only - no live host or
-  model qualification; nothing enabled for boot.
+  `lifecycle.py`); fake-manager lifecycle fixtures plus FW16
+  read-only host preflight; inference/rollback unqualified, no boot enablement.
 - `plan-stack` implemented (`stack_schema.py`, `stack_plan.py`,
   `stack_changes.py`, `cli.py`): strict `local_ai_stack` profile
   validation plus a pure deterministic plan; never renders,
@@ -104,10 +104,10 @@ stack on Linux hosts. Migration and generalization are incomplete.
   uses LocalAI's native backends and service conventions wherever
   possible, including image generation.
 
-The existing build profile describes only a llama.cpp HIP build,
-not this complete stack. Runtime selection, ROCm provisioning,
-container/service lifecycle, image-generation setup and stack
-updates remain unimplemented. Additional migration candidates
+The build profile covers llama.cpp HIP only. The default trio now
+has configuration generation, readiness checks and session lifecycle.
+ROCm provisioning, utility/cache/admission coverage and live model/GPU
+qualification remain incomplete. Additional migration candidates
 must be inventoried from the original implementation before
 porting. The migration source is
 <https://gitlab.com/r3xxar/fw16-ai-inference>, locally cloned as
@@ -161,8 +161,8 @@ Remaining acceptance blockers:
   secrets/weights handling, cutover prerequisites, observable
   failures and an intact old deployment until cutover is approved.
 
-Next: bench evidence contract (ADR 015), approved live rehearsal
-and guided setup (ADR 009/014); no resident manager.
+Next: approved live rehearsal (ADR 014), then bench exchange and
+guided setup (ADR 009/015); no resident manager.
 
 ## Migration inventory
 

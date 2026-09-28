@@ -21,7 +21,7 @@ TRANSITION_LIMITATIONS = [
     "The current profile is caller-supplied, not an observation of running services or managed-file drift.",
     "Scope satisfaction is not user approval or deployment readiness; all existing verification and qualification gates still apply.",
     "Changed-node orders describe topology, not executable actions or required restarts; availability-only dependents are not automatically restarted.",
-    "Generation, tuning, activation and rollback execution remain unimplemented; no services or files are changed.",
+    "This comparison does not generate configurations, tune settings, activate services or perform rollback; use the separate generation and lifecycle commands.",
 ]
 
 
