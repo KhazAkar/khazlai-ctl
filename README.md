@@ -168,7 +168,7 @@ their library closure. Default is read-only preview;
 (read-only tree, shared 30 s `--timeout`, 64 KiB caps, stage
 unchanged). Not a model load or GPU check.
 
-### 6. Session lifecycle for the standalone trio (ADR 014, records in ADR 016)
+### 6. Session lifecycle (ADR 014, ADR 016): trio plus optional CPU utility
 
 ```sh
 uv run --locked khazlai preflight --setup /path/to/setup.toml \
@@ -191,9 +191,9 @@ adopts pinned inputs, registers links, then starts only changed
 or inactive owned units. Interrupted work keeps `pending.json`
 until `recover --execute` is run deliberately. Retain externally
 pinned binaries and weights yourself; ctl does not snapshot or
-prune them. Topology changes need a new stack name. Live
-model/GPU/API qualification remains open in
-[lode/summary.md](lode/summary.md).
+prune them. Topology changes need a new stack name. Optional CPU
+utilities use the [ADR 017](lode/decisions/017-localai-utility-adapter.md)
+prepared-image/settings contract; live utility qualification is pending.
 
 ## Read results correctly
 | Status | Meaning |
@@ -230,20 +230,20 @@ in `src/khazlai_ctl/`. Read order:
   `setup_schema.py`, `generation.py`, `generation_checks.py`,
   `backend_config.py`, `unit_text.py`: pure validation/planning/
   preview rendering, no I/O.
-- `generation_archive.py`, `generation_stage.py`,
-  `generation_native.py`, `store_layout.py`, `store_io.py`,
-  `store_integrity.py`, `generation_store.py`: inert archive IO,
-  native pin checks (ADR 012) and store publication (ADR 013).
+- `generation_archive.py`/`generation_stage.py`/`generation_native.py`,
+  `store_layout.py`/`store_io.py`/`store_integrity.py`/
+  `generation_store.py`: inert archive IO, native pin checks
+  (ADR 012) and store publication (ADR 013).
 - `host.py`, `session_io.py`, `preflight.py`, `lifecycle.py`:
   bounded host calls, session state, input/host gates and session
   orchestration (ADR 014); generation records retain renderer
   versions (ADR 016); `plan.py`/`verify.py`: build argv + proof.
 - `artifact_manifest.py`, `elf_reader.py`, `artifacts.py`: pins
-  and static ELF analysis (specialized binary handling).
-- `stage.py` (orchestration), `stage_snapshot.py` (snapshot),
-  `build_sandbox.py` (isolation/bounds), `startup.py` (smoke).
+  and static ELF analysis; `localai_schema.py`/`localai_config.py`:
+  typed LocalAI adapter (ADR 017).
+- `stage.py`/`stage_snapshot.py`/`build_sandbox.py`/`startup.py`:
+  orchestration, snapshots, isolation/bounds, smoke.
 - `tests/test_*.py`: fixtures/mocks only; no live-fleet tests.
 
-Start with a failing test, then a small helper and the gates.
-See `AGENTS.md`/`lode/lode-map.md`: `ruff check --fix --unsafe-fixes`
-(review diffs), then repo-wide ruff/format/ty and `unittest`.
+Start with a failing test, then a small helper and the gates
+(`AGENTS.md`/`lode/lode-map.md`: ruff, ty, unittest, `git diff --check`).

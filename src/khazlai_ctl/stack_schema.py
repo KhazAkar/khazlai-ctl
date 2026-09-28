@@ -69,7 +69,7 @@ COMPONENTS = {
     "localai": (
         "utility",
         "podman_quadlet",
-        {"embedding", "rerank", "stt", "tts"},
+        {"chat", "embedding", "rerank", "stt", "tts"},
     ),
     "bifrost": ("gateway", "podman_quadlet", set()),
     "valkey": ("cache", "podman_quadlet", set()),
@@ -161,6 +161,8 @@ def listeners_conflict(first, second):
 
 
 def _image(value):
+    if isinstance(value, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", value):
+        return
     if not isinstance(value, str) or "://" in value or value.count("@") != 1:
         _fail("payload image must be registry/repo@sha256:digest")
     repo, _, digest = value.partition("@")

@@ -99,17 +99,36 @@ def _observed_report(state, report):
                 report["recovery_required"] = True
 
 
-def _trio(bundle):
+CONTAINER_COMPONENTS = ("bifrost", "localai")
+
+
+def _container_ids(bundle):
+    return {
+        service["id"]
+        for service in bundle["services"]
+        if service["component"] in CONTAINER_COMPONENTS
+    }
+
+
+def _supported_stack(bundle):
     target = bundle["resolved_setup"]["target"]
+    services = bundle["services"]
+    counts = {}
+    for service in services:
+        counts[service["component"]] = counts.get(service["component"], 0) + 1
     if (
         target["os"] != "fedora"
         or target["container_runtime"] != "podman"
         or target["service_scope"] != "user"
         or bundle["resolved_setup"]["mode"] != "standalone"
-        or sorted(s["component"] for s in bundle["services"]) != list(TRIO)
-        or len({s["id"] for s in bundle["services"]}) != 3
+        or set(counts) - {"localai"} != set(TRIO)
+        or any(counts.get(component) != 1 for component in TRIO)
+        or len({s["id"] for s in services}) != len(services)
     ):
-        _fail("session lifecycle supports the standalone trio only")
+        _fail(
+            "session lifecycle supports the standalone trio plus "
+            "localai utility services only"
+        )
 
 
 def _check_name(name):
@@ -277,7 +296,7 @@ def _owned_unit(props, runtime, name, service_id, bundle, generation_id):
     if props is None or props.get("LoadState") != "loaded":
         return False
     filename = _definition_filename(bundle, service_id)
-    if service_id == _gateway_id(bundle):
+    if service_id in _container_ids(bundle):
         expected_fragment = os.path.join(
             runtime,
             "systemd",
@@ -383,50 +402,69 @@ def _check_target(runtime, name, env, generation_id, *, required=False):
         raise archive.ArchiveError(f"target ownership unavailable: {target}")
 
 
-def _container_name(name, gateway_id):
-    return f"khazlai-{name}.{gateway_id}"
+def _container_name(name, service_id):
+    return f"khazlai-{name}.{service_id}"
 
 
-def _check_container(runtime, name, bundle, env, rows):
-    gateway = _gateway_id(bundle)
-    container = _container_name(name, gateway)
-    row = next(r for r in rows if r["id"] == gateway)
-    exists = host.container_exists(container, env)
-    if not exists:
-        return
-    if not row["owned"]:
-        raise archive.ArchiveError(f"foreign container {container}")
-    main_pid = row.get("main_pid") or "0"
-    if not main_pid.isdigit() or int(main_pid) <= 0:
-        raise archive.ArchiveError(f"managed container {container} lacks MainPID")
-    container_id, conmon = host.container_metadata(container, env)
-    if conmon != int(main_pid):
-        raise archive.ArchiveError(
-            f"container {container} ConmonPid does not match MainPID"
+def _check_quadlet_conflicts(runtime, home, bundle):
+    for service_id in sorted(_container_ids(bundle)):
+        pf.check_quadlet_conflicts(
+            runtime,
+            home,
+            f"khazlai-{bundle['name']}.{service_id}.container",
         )
-    return container_id
 
 
-def _cleanup_preview(report, container_id):
-    if container_id:
-        report["conditional_commands"] = [
-            {
-                "condition": "only if this verified container ID remains after systemd stop",
-                "argv": [
-                    "podman",
-                    "--remote=false",
-                    "container",
-                    "rm",
-                    "--ignore",
-                    container_id,
-                ],
-            }
-        ]
+def _check_containers(runtime, name, bundle, env, rows, services=None):
+    """Verify each container-backed service; return {service_id: container_id}."""
+    rows_by_id = {row["id"]: row for row in rows}
+    containers = {}
+    selected = _container_ids(bundle)
+    if services is not None:
+        selected &= set(services)
+    for service_id in sorted(selected):
+        container = _container_name(name, service_id)
+        row = rows_by_id[service_id]
+        exists = host.container_exists(container, env)
+        if not exists:
+            continue
+        if not row["owned"]:
+            raise archive.ArchiveError(f"foreign container {container}")
+        main_pid = row.get("main_pid") or "0"
+        if not main_pid.isdigit() or int(main_pid) <= 0:
+            raise archive.ArchiveError(f"managed container {container} lacks MainPID")
+        container_id, conmon = host.container_metadata(container, env)
+        if conmon != int(main_pid):
+            raise archive.ArchiveError(
+                f"container {container} ConmonPid does not match MainPID"
+            )
+        containers[service_id] = container_id
+    return containers
+
+
+def _cleanup_preview(report, containers):
+    """Preview removal only for the supplied verified container IDs."""
+    report["conditional_commands"] = [
+        {
+            "condition": "only if this verified container ID remains after systemd stop",
+            "argv": [
+                "podman",
+                "--remote=false",
+                "container",
+                "rm",
+                "--ignore",
+                container_id,
+            ],
+        }
+        for _, container_id in sorted(containers.items())
+    ]
+    if not report["conditional_commands"]:
+        report.pop("conditional_commands", None)
 
 
 def _check_runtime_scratch(runtime, bundle, rows):
     for service in bundle["services"]:
-        if service["component"] == "bifrost":
+        if service["component"] in CONTAINER_COMPONENTS:
             continue
         path = f"{runtime}/khazlai-{bundle['name']}.{service['id']}"
         try:
@@ -537,7 +575,7 @@ def _check_action(state, bundle, service_id, env, alternatives=()):
         for expected in (bundle, *alternatives)
     ):
         raise archive.ArchiveError("unit ownership changed before action")
-    if service_id == _gateway_id(bundle) and props is not None:
+    if service_id in _container_ids(bundle) and props is not None:
         rows = _unit_rows(
             state["runtime"],
             state["name"],
@@ -548,7 +586,14 @@ def _check_action(state, bundle, service_id, env, alternatives=()):
         for row in rows:
             if row["id"] == service_id:
                 row["owned"] = True
-        _check_container(state["runtime"], state["name"], bundle, env, rows)
+        _check_containers(
+            state["runtime"],
+            state["name"],
+            bundle,
+            env,
+            rows,
+            services={service_id},
+        )
     else:
         rows = _unit_rows(
             state["runtime"],
@@ -563,13 +608,14 @@ def _check_action(state, bundle, service_id, env, alternatives=()):
 
 def _stop_ids(bundle, ids, env, report, timeout, state, alternatives=()):
     units = _unit_names(bundle)
-    container_id = None
+    container_ids = _container_ids(bundle)
     for service_id in _stop_order(bundle):
         if service_id not in ids:
             continue
+        container_id = None
         if _check_action(state, bundle, service_id, env, alternatives) is None:
             continue
-        if service_id == _gateway_id(bundle):
+        if service_id in container_ids:
             name = _container_name(bundle["name"], service_id)
             if host.container_exists(name, env):
                 container_id, _ = host.container_metadata(name, env)
@@ -579,11 +625,7 @@ def _stop_ids(bundle, ids, env, report, timeout, state, alternatives=()):
             report,
             timeout,
         )
-        if (
-            service_id == _gateway_id(bundle)
-            and container_id
-            and host.container_exists(container_id, env)
-        ):
+        if container_id and host.container_exists(container_id, env):
             _manager(
                 [
                     "podman",
@@ -608,10 +650,11 @@ def _stop_ids(bundle, ids, env, report, timeout, state, alternatives=()):
             raise host.HostError(f"{unit} did not stop")
         if props and props.get("Job", "0") not in ("", "0"):
             raise host.HostError(f"{unit} still has a job")
-    if _gateway_id(bundle) in ids and host.container_exists(
-        _container_name(bundle["name"], _gateway_id(bundle)), env
-    ):
-        raise archive.ArchiveError("gateway container still present after stop")
+    for service_id in ids & container_ids:
+        if host.container_exists(_container_name(bundle["name"], service_id), env):
+            raise archive.ArchiveError(
+                f"container still present after stop: {service_id}"
+            )
 
 
 def _start_ids(bundle, ids, env, report, timeout, state):
@@ -660,11 +703,7 @@ def _recover_session(state, runtime, name, env, report, timeout, *, execute=True
     new_record = session.load_generation_record(root_fd, new)
     new_bundle = session.recorded_bundle(new_record) if new_record else None
     if new_bundle:
-        pf.check_quadlet_conflicts(
-            runtime,
-            env["HOME"],
-            f"khazlai-{name}.{_gateway_id(new_bundle)}.container",
-        )
+        _check_quadlet_conflicts(runtime, env["HOME"], new_bundle)
     old_bundle = None
     if old:
         old_record = session.load_generation_record(root_fd, old)
@@ -715,9 +754,17 @@ def _recover_session(state, runtime, name, env, report, timeout, *, execute=True
                 for sid in _start_order(old_bundle)
                 if sid in touched and sid in prior_active
             )
-        if new_bundle and _gateway_id(new_bundle) in touched:
+        if new_bundle:
             _cleanup_preview(
-                report, _check_container(runtime, name, new_bundle, env, rows)
+                report,
+                _check_containers(
+                    runtime,
+                    name,
+                    new_bundle,
+                    env,
+                    rows,
+                    services=touched & _container_ids(new_bundle),
+                ),
             )
         return
     _cancel_owned_jobs(
@@ -827,13 +874,9 @@ def _execute_apply(
         runtime, name, bundle, env, current_gen or bundle["generation_id"]
     )
     _require_owned(rows)
-    _check_container(runtime, name, bundle, env, rows)
+    _check_containers(runtime, name, bundle, env, rows)
     _check_listeners(bundle, rows)
-    pf.check_quadlet_conflicts(
-        runtime,
-        env["HOME"],
-        f"khazlai-{name}.{_gateway_id(bundle)}.container",
-    )
+    _check_quadlet_conflicts(runtime, env["HOME"], bundle)
     loaded_owned = {
         row["id"] for row in rows if row["load_state"] == "loaded" and row["owned"]
     }
@@ -867,7 +910,10 @@ def _execute_apply(
         },
     )
     report["commands"].append([host.quadlet_generator(), "-dryrun", "-user"])
-    if rc != 0 or _unit_names(bundle)[_gateway_id(bundle)] not in generated:
+    required_units = [
+        _unit_names(bundle)[sid] for sid in sorted(_container_ids(bundle))
+    ]
+    if rc != 0 or not all(unit in generated for unit in required_units):
         raise host.HostError("offline Quadlet generation failed")
     native_paths = [
         os.path.join(gen_dir, filename)
@@ -910,10 +956,9 @@ def _execute_apply(
             timeout,
             state,
         )
-        if _gateway_id(bundle) in changed and host.container_exists(
-            _container_name(name, _gateway_id(bundle)), env
-        ):
-            raise archive.ArchiveError("gateway container still present after stop")
+        for sid in set(changed) & _container_ids(bundle):
+            if host.container_exists(_container_name(name, sid), env):
+                raise archive.ArchiveError(f"container still present after stop: {sid}")
         session.switch_selection(root_fd, ".current", bundle["generation_id"])
         report["selection_changed"] = True
         _manager(
@@ -934,14 +979,14 @@ def _execute_apply(
         report["units"] = _unit_rows(
             runtime, name, bundle, env, bundle["generation_id"]
         )
-        if _gateway_id(bundle) in start_ids:
-            _check_container(
-                runtime,
-                name,
-                bundle,
-                env,
-                report["units"],
-            )
+        _check_containers(
+            runtime,
+            name,
+            bundle,
+            env,
+            report["units"],
+            services=set(start_ids) & _container_ids(bundle),
+        )
         if current_gen and current_gen != bundle["generation_id"]:
             session.switch_selection(root_fd, ".previous", current_gen)
             report["writes_files"] = True
@@ -979,7 +1024,7 @@ def _apply_common(
             "unsupported setup",
             blockers=list(bundle["blockers"]),
         )
-    _trio(bundle)
+    _supported_stack(bundle)
     _validate_services(services, bundle)
     store = (
         verify_store(setup, store_root, renderer_versions=renderer_versions)
@@ -1128,14 +1173,12 @@ def _apply_common(
             _check_foreign_links(runtime, bundle["name"], bundle, current_gen)
             _host_gates(bundle, env, runtime, report)
             pf.check_inputs(bundle, store_root, runtime, env)
-            pf.check_quadlet_conflicts(
-                runtime,
-                env["HOME"],
-                f"khazlai-{bundle['name']}.{_gateway_id(bundle)}.container",
+            _check_quadlet_conflicts(runtime, env["HOME"], bundle)
+            containers = _check_containers(runtime, bundle["name"], bundle, env, rows)
+            _cleanup_preview(
+                report,
+                {sid: cid for sid, cid in containers.items() if sid in changed},
             )
-            container_id = _check_container(runtime, bundle["name"], bundle, env, rows)
-            if _gateway_id(bundle) in changed:
-                _cleanup_preview(report, container_id)
             _check_runtime_scratch(runtime, bundle, rows)
             _check_listeners(bundle, rows)
             if not execute:
@@ -1175,7 +1218,7 @@ def preflight(setup: dict, store_root: str) -> dict:
                 "unsupported setup",
                 blockers=list(bundle["blockers"]),
             )
-        _trio(bundle)
+        _supported_stack(bundle)
         runtime = host.runtime_directory()
         env = host.session_environment(runtime)
         current_generation = None
@@ -1219,14 +1262,10 @@ def preflight(setup: dict, store_root: str) -> dict:
         _require_owned(rows, recorded=current_generation is not None)
         _check_target(runtime, bundle["name"], env, current_generation)
         _check_foreign_links(runtime, bundle["name"], bundle, current_generation)
-        _check_container(runtime, bundle["name"], bundle, env, rows)
+        _check_containers(runtime, bundle["name"], bundle, env, rows)
         _check_runtime_scratch(runtime, bundle, rows)
         pf.check_inputs(bundle, store_root, runtime, env)
-        pf.check_quadlet_conflicts(
-            runtime,
-            env["HOME"],
-            f"khazlai-{bundle['name']}.{_gateway_id(bundle)}.container",
-        )
+        _check_quadlet_conflicts(runtime, env["HOME"], bundle)
         _check_listeners(bundle, rows)
         report["status"] = "preflight_passed"
         return report
@@ -1303,11 +1342,19 @@ def stop_stack(
             rows = _unit_rows(runtime, name, bundle, env, current_gen)
             report["units"] = rows
             _require_owned(rows)
+            _check_quadlet_conflicts(runtime, env["HOME"], bundle)
             ids = services or [s["id"] for s in bundle["services"]]
-            if _gateway_id(bundle) in ids:
-                _cleanup_preview(
-                    report, _check_container(runtime, name, bundle, env, rows)
-                )
+            _cleanup_preview(
+                report,
+                _check_containers(
+                    runtime,
+                    name,
+                    bundle,
+                    env,
+                    rows,
+                    services=set(ids) & _container_ids(bundle),
+                ),
+            )
             units = _unit_names(bundle)
             stop_scope = {
                 sid
@@ -1332,11 +1379,11 @@ def stop_stack(
             report["commands"] = []
             session.verify_registration(runtime, name, bundle)
             _stop_ids(bundle, stop_scope, env, report, timeout, state)
-            gateway = _gateway_id(bundle)
-            if gateway in stop_scope and host.container_exists(
-                _container_name(name, gateway), env
-            ):
-                raise archive.ArchiveError("gateway container still present after stop")
+            for sid in set(stop_scope) & _container_ids(bundle):
+                if host.container_exists(_container_name(name, sid), env):
+                    raise archive.ArchiveError(
+                        f"container still present after stop: {sid}"
+                    )
             report["status"] = "stopped"
             return report
     except KeyboardInterrupt:

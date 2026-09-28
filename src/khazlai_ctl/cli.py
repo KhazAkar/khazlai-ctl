@@ -754,7 +754,9 @@ def main(argv=None) -> int:
     vst.add_argument("--store-root", required=True)
     vst.add_argument("--json", action="store_true", help="emit machine-readable JSON")
     vst.set_defaults(func=_verify_store)
-    pf = sub.add_parser("preflight", help="read-only host + input checks for the trio")
+    pf = sub.add_parser(
+        "preflight", help="read-only checks for the trio and optional CPU utilities"
+    )
     pf.add_argument("--setup", required=True)
     pf.add_argument("--store-root", required=True)
     pf.add_argument("--json", action="store_true")

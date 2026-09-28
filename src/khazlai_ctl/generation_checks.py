@@ -24,8 +24,15 @@ def unsupported_blockers(normalized, store_root):
             blockers.append(f"non-loopback listener: {service_id}")
         if record["admission"]["required"]:
             blockers.append(f"admission guard not implemented: {service_id}")
-        if record["component"] in ("localai", "valkey"):
+        if record["component"] == "valkey":
             blockers.append(f"component not supported by generation: {service_id}")
+        if record["component"] == "localai":
+            if not record["settings"]:
+                blockers.append("incomplete localai settings: " + service_id)
+            if record["environment_files"]:
+                blockers.append(
+                    "environment files unsupported for localai: " + service_id
+                )
         if record["component"] in _NATIVE and record["environment_files"]:
             blockers.append(
                 "environment files unsupported for native services: " + service_id
@@ -74,6 +81,16 @@ def check_path_constraints(normalized, store_root):
                     blockers.append(
                         "unsupported environment file encoding: " + record["id"]
                     )
+        if record["component"] == "localai":
+            for model_id in record["models"]:
+                model = normalized["models_by_id"][model_id]
+                for entry in model["files"]:
+                    path = entry["path"]
+                    _utf8(path, "model asset path")
+                    if any(char in path for char in ("\\", '"', "'", ",", ":")):
+                        blockers.append(
+                            "mount-unsafe model asset path: " + record["id"]
+                        )
         if record["component"] == "llama_cpp":
             for model_id in record["models"]:
                 model = normalized["models_by_id"][model_id]
@@ -101,6 +118,17 @@ def check_model_assets(normalized):
                 )
                 if names != expected:
                     blockers.append(f"unsupported model asset set: {model_id}")
+        elif record["component"] == "localai":
+            from .localai_config import ASSET_NAMES
+
+            for model_id in record["models"]:
+                model = models[model_id]
+                expected = set(ASSET_NAMES[model["kind"]])
+                names = {entry["name"] for entry in model["files"]}
+                if names != expected:
+                    blockers.append(
+                        f"localai model requires {sorted(expected)} assets: " + model_id
+                    )
         elif record["component"] == "stable_diffusion_cpp":
             if len(record["models"]) != 1:
                 blockers.append(

@@ -188,9 +188,7 @@ class LifecycleCliTests(unittest.TestCase):
         self.assertIn("  plan:", out)
         self.assertIn("conditional:", out)
         self.assertIn("verified container ID remains", out)
-        self.assertIn(
-            "abababababababababababababababababababababababababababababababab", out
-        )
+        self.assertIn(self.manager.containers["khazlai-example.gateway"]["id"], out)
         self.assertIn("API/model/GPU qualification not established", out)
         self.assertEqual(
             self.manager.units["khazlai-example.gateway.service"]["ActiveState"],

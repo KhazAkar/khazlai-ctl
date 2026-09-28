@@ -34,7 +34,7 @@ SD_SETTINGS_KEYS = {
     "vae_tiling",
     "library_path",
 }
-EMPTY_SETTINGS_COMPONENTS = {"localai", "valkey"}
+EMPTY_SETTINGS_COMPONENTS = {"valkey"}
 
 MODEL_SETTING_KEYS = {"context_size", "gpu_layers", "parallel", "threads"}
 
@@ -103,7 +103,11 @@ def _sd_settings(service_id, settings):
     return deepcopy(settings)
 
 
-def _settings(service_id, component, settings, assigned, device):
+def _settings(service_id, component, settings, assigned, device, models_by_id):
+    if component == "localai":
+        from .localai_schema import localai_settings
+
+        return localai_settings(service_id, settings, assigned, models_by_id)
     if component == "llama_cpp":
         return _llama_settings(service_id, settings, assigned, device)
     if component == "stable_diffusion_cpp":
@@ -172,6 +176,7 @@ def validate_setup(setup: dict) -> dict:
             settings_by_id[record["id"]],
             record["models"],
             record["device"],
+            validated["models_by_id"],
         )
         if record["component"] in NATIVE_COMPONENTS:
             record["payload"]["artifact_manifest_sha256"] = manifest_pins[record["id"]]

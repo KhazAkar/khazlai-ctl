@@ -19,8 +19,9 @@ actually written.
 - `generate_stack` gains an explicit `renderer_versions` map covering
   `generation` plus exactly the used components. Supported sets:
   generation {1}, llama_cpp {1}, stable_diffusion_cpp {1}, bifrost
-  {2, 3}. Unknown/missing/extra/wrong-type versions fail; the caller
-  receives a sorted copy and the input map is never mutated.
+  {2, 3}, localai {1} (ADR 017). The frozen legacy map is
+  unchanged. Unknown, missing, extra or wrong-typed versions fail;
+  the caller receives a sorted copy and the input is never mutated.
 - Current defaults: bifrost renderer 3 keeps absent
   `file_only_startup` meaning `True`; renderer 2 keeps the previous
   absent-means-`False` semantics. Explicit `False`/`True` are honored

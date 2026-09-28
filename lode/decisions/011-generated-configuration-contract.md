@@ -2,10 +2,10 @@
 
 Status: accepted; implemented as pure text generation (preview)
 covered by fixture tests including offline
-systemd-analyze/Quadlet syntax checks. Apply/activation is NOT
-implemented; llama.cpp, FLUX.2 stable-diffusion.cpp and Bifrost
-are the only supported generators, and nothing here is runtime
-qualification.
+systemd-analyze/Quadlet syntax checks. Session activation is covered
+by ADR 014. llama.cpp, FLUX.2 stable-diffusion.cpp, Bifrost and
+the fixed LocalAI utility adapter (ADR 017) are the supported
+generators; nothing here is runtime qualification.
 
 ## Context
 
@@ -52,8 +52,8 @@ payloads pin their artifact manifest:
   disabled; the FW16 producer selects it. Renderer 2 keeps absent
   as `false` (legacy bytes); renderer 3 defaults absent to `true`
   (ADR 016).
-- `localai`/`valkey` settings are exactly `{}`; they are parsed but
-  currently block generation.
+- `localai` utility settings are typed per ADR 017; `{}` is parsed
+  but blocked as incomplete. `valkey` stays `{}` and unsupported.
 
 Example (fixture values, not tuning recommendations or runtime
 qualification; replace fake pins with trusted values):
@@ -187,10 +187,11 @@ test parses and generates this exact document.)
 `generate --setup PATH --store-root ABS [--json]` validates then
 renders pure text: `status` is `generated_unverified` or
 `blocked` (whole bundle; files empty), exit 0/1, invalid input
-exit 2. Blocked reasons: guards, LocalAI/Valkey, non-loopback
-listeners, native env files, CPU SD, non-decimal Vulkan
-selectors, reserved `default` api_name, unexpected model assets,
-or references under `store/services/` and `store/stacks/`.
+exit 2. Blocked reasons: guards, Valkey, incomplete LocalAI
+settings/env files/assets, non-loopback listeners, native env files,
+CPU SD, non-decimal Vulkan selectors, reserved `default` api_name,
+unexpected model assets, or references under `store/services/` and
+`store/stacks/`.
 Plain output is a file index; `--json` carries full contents.
 
 Rendering (backend_config.py, unit_text.py):

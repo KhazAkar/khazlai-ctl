@@ -14,12 +14,19 @@ from .generation_checks import (
     check_path_constraints,
     unsupported_blockers,
 )
+from .localai_config import (
+    asset_mounts as localai_asset_mounts,
+)
+from .localai_config import (
+    model_document as localai_model_document,
+)
 from .setup_schema import validate_setup
 from .stack_plan import build_stack_plan
 from .stack_schema import _fail, _path
 from .unit_text import (
     BIFROST_SERVICE_OVERRIDE,
     bifrost_container,
+    localai_container,
     native_unit,
     stack_target,
 )
@@ -29,6 +36,7 @@ RENDERER_VERSIONS = {
     "llama_cpp": 1,
     "stable_diffusion_cpp": 1,
     "bifrost": 3,
+    "localai": 1,
 }
 LEGACY_RENDERER_VERSIONS = {
     "generation": 1,
@@ -41,6 +49,7 @@ _SUPPORTED_RENDERER_VERSIONS = {
     "llama_cpp": {1},
     "stable_diffusion_cpp": {1},
     "bifrost": {2, 3},
+    "localai": {1},
 }
 
 
@@ -159,6 +168,8 @@ def _service_bundle(
             "generated_config": bifrost_providers(plan_routes, models_by_id),
             "session_service_override": BIFROST_SERVICE_OVERRIDE,
         }
+    elif component == "localai":
+        extra = {"session_service_override": BIFROST_SERVICE_OVERRIDE}
     else:
         extra = {}
     recipe = _recipe(
@@ -201,6 +212,25 @@ def _service_bundle(
             argv,
             llama=False,
         )
+    elif component == "localai":
+        models_dir = root + "/models"
+        mounts = localai_asset_mounts(models)
+        config_path = models_dir + "/models.yaml"
+        files.append((config_path, localai_model_document(record, models)))
+        # empty placeholder per mounted asset destination so every mount
+        # leaf exists below the read-only /models bind
+        for _, destination in mounts:
+            files.append((root + destination, ""))
+        unit_text, argv = localai_container(
+            name,
+            record["id"],
+            deps,
+            record["payload"]["image"],
+            record["listen"],
+            record["settings"],
+            models_dir,
+            mounts,
+        )
     else:
         argv = []
         config_path = root + "/config.json"
@@ -227,7 +257,7 @@ def _service_bundle(
         "config": config_path,
         "argv": argv,
     }
-    if component == "bifrost":
+    if component in ("bifrost", "localai"):
         entry["service_override"] = BIFROST_SERVICE_OVERRIDE
     return entry, files
 

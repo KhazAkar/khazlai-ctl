@@ -129,3 +129,100 @@ def stack_target(stack, unit_names):
         "[Install]\n"
         "WantedBy=default.target\n"
     )
+
+
+def localai_container(
+    stack,
+    node_id,
+    dependencies,
+    image,
+    listen,
+    settings,
+    models_dir,
+    asset_mounts,
+):
+    """Fixed LocalAI utility unit; returns (unit text, in-container argv)."""
+    import ipaddress
+
+    from .localai_config import BACKEND_NAMES
+
+    host = listen["host"]
+    address = ipaddress.ip_address(host)
+    connect = "127.0.0.1" if address.is_unspecified else host
+    if ":" in connect:
+        connect = f"[{connect}]"
+    backends = ",".join(
+        BACKEND_NAMES[backend] + ":" + path
+        for backend, path in sorted(settings["backend_paths"].items())
+    )
+    argv = [
+        "-i",
+        "PATH=/usr/bin:/bin",
+        "HOME=/tmp",
+        "TMPDIR=/tmp",
+        "PYTHONDONTWRITEBYTECODE=1",
+        "HF_HUB_OFFLINE=1",
+        "TRANSFORMERS_OFFLINE=1",
+        "HF_HOME=/tmp/huggingface",
+        "LOCALAI_DISABLE_HARDWARE_DEFAULTS=true",
+        "LOCALAI_DISABLE_ASSISTANT=true",
+        "/local-ai",
+        "run",
+        f"--address={connect}:{listen['port']}",
+        "--models-path=/models",
+        "--backends-path=/opt/khazlai/backends",
+        "--backends-system-path=/opt/khazlai/backends",
+        "--localai-config-dir=/models",
+        "--data-path=/tmp/data",
+        "--generated-content-path=/tmp/generated",
+        "--upload-path=/tmp/uploads",
+        f"--threads={settings['threads']}",
+        f"--max-active-backends={settings['max_active_backends']}",
+        "--autoload-galleries=false",
+        "--autoload-backend-galleries=false",
+        "--auto-upgrade-backends=false",
+        "--galleries=[]",
+        "--backend-galleries=[]",
+        "--disable-webui",
+        "--disable-runtime-settings",
+        "--disable-gallery-endpoint",
+        "--disable-mcp",
+        "--disable-agents",
+    ]
+    if backends:
+        argv.append(f"--external-grpc-backends={backends}")
+    lines = _unit_header(stack, node_id, dependencies)
+    lines += ["StartLimitIntervalSec=60", "StartLimitBurst=3"]
+    lines += [
+        "",
+        "[Container]",
+        f"Image={image}",
+        f"ContainerName=khazlai-{stack}.{node_id}",
+        "Network=host",
+        "Pull=never",
+        "ReadOnly=true",
+        "ReadOnlyTmpfs=false",
+        "NoNewPrivileges=true",
+        "UserNS=keep-id",
+        "PodmanArgs=--image-volume=ignore",
+        "PodmanArgs=--replace=false",
+        "GlobalArgs=--remote=false",
+        "Entrypoint=/usr/bin/env",
+        "Exec=" + " ".join(quote_unit_arg(arg) for arg in argv),
+        f'Mount="type=bind,source={models_dir},destination=/models,readonly,relabel=shared"',
+    ]
+    for source, destination in asset_mounts:
+        lines.append(
+            f'Mount="type=bind,source={source},destination={destination},readonly,relabel=shared"'
+        )
+    lines.append(
+        f"Tmpfs=/tmp:rw,nodev,nosuid,noexec,size={settings['scratch_size_mib']}m,mode=1777"
+    )
+    lines += [
+        "",
+        "[Service]",
+        "UnsetEnvironment=CONTAINER_HOST CONTAINER_CONNECTION",
+        "Restart=on-failure",
+        "RestartSec=5s",
+    ]
+    return "\n".join(lines) + "\n", argv

@@ -106,6 +106,10 @@ def bifrost_providers(plan_routes, models_by_id):
             allowed["embedding"] = True
         if "image" in entry["kinds"]:
             allowed["image_generation"] = True
+        if "tts" in entry["kinds"]:
+            allowed["speech"] = True
+        if "stt" in entry["kinds"]:
+            allowed["transcription"] = True
         rendered[provider_id] = {
             "keys": [
                 {

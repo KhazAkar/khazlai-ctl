@@ -8,7 +8,7 @@ approved rehearsal completed (FW ADR 031); full parity is not met.
    mixed-version recovery/rollback (ADR 016); byte-preserved historical
    records verified and no unrelated restarts, as tested with fake
    managers; the retained real stopped session verified read-only.
-2. LocalAI utility parity: pinned CPU backend artifacts with
+2. In progress - LocalAI utility parity: pinned CPU backend artifacts with
    configurable embeddings, rerank, STT and TTS, plus a tracked
    CPU-chat preset. Exact assets include GGUF, a Whisper directory
    manifest, and ONNX plus sidecars; no backend download on demand.
@@ -16,7 +16,9 @@ approved rehearsal completed (FW ADR 031); full parity is not met.
    cache/data separate, include all containers in ownership/cleanup,
    and verify gateway routes/capabilities/direct-rerank exception
    against the pinned version. Accept offline fixtures plus an
-   isolated approved endpoint rehearsal, not unit text only.
+   isolated approved endpoint rehearsal, not unit text only. Status:
+   config generation and lifecycle fixture coverage done (ADR 017);
+   prepared image, real assets and endpoint rehearsal pending.
 3. Valkey/semantic cache: typed ephemeral/persistent policy, bounded
    caller budgets, a pinned module-enabled image, API compatibility
    and cache identity/invalidation, effective-config inspection; the

@@ -328,6 +328,33 @@ def manager_summary(env):
 
 
 def image_digests(ref, env):
+    if isinstance(ref, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", ref):
+        rc, out = capture(
+            [
+                "podman",
+                "--remote=false",
+                "image",
+                "inspect",
+                "--format",
+                "{{json .Id}}",
+                ref,
+            ],
+            timeout=30,
+            env=env,
+        )
+        if rc != 0:
+            return []
+        try:
+            value = json.loads(out.strip() or "null")
+        except ValueError:
+            raise HostError("podman image inspect output invalid")
+        if not isinstance(value, str):
+            raise HostError("podman image ID malformed")
+        if re.fullmatch(r"[0-9a-f]{64}", value):
+            value = "sha256:" + value
+        if not re.fullmatch(r"sha256:[0-9a-f]{64}", value):
+            raise HostError("podman image ID malformed")
+        return [value]
     rc, out = capture(
         [
             "podman",

@@ -40,10 +40,13 @@ class FakeManager:
             "inspect",
             "--format",
         ]:
+            fmt = argv[-2]
             ref = argv[-1]
-            if ref in self.images:
-                return 0, json.dumps([ref])
-            return 1, "no such image"
+            if ref not in self.images:
+                return 1, "no such image"
+            if fmt == "{{json .Id}}":
+                return 0, json.dumps(ref)
+            return 0, json.dumps([ref])
         if argv[:4] == ["podman", "--remote=false", "container", "exists"]:
             return (
                 0
@@ -163,9 +166,9 @@ class FakeManager:
         self.next_pid += 1
         unit["MainPID"] = str(pid)
         unit["Job"] = "0"
-        if name.endswith("gateway.service"):
+        if str(unit.get("SourcePath", "")).endswith(".container"):
             self.containers[name[: -len(".service")]] = {
-                "id": "ab" * 32,
+                "id": f"{pid:064x}",
                 "conmon": pid,
             }
         return 0, ""
@@ -177,7 +180,7 @@ class FakeManager:
         unit["ActiveState"] = "inactive"
         unit["SubState"] = "dead"
         unit["MainPID"] = "0"
-        if name.endswith("gateway.service"):
+        if str(unit.get("SourcePath", "")).endswith(".container"):
             self.containers.pop(name[: -len(".service")], None)
         return 0, ""
 
