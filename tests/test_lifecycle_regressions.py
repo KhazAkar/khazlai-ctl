@@ -469,3 +469,169 @@ class LifecycleRegressionTests(unittest.TestCase):
         )
         self.assertFalse(pending_path.exists())
         self.assertEqual(gateway["ActiveState"], "active")
+
+
+CONTROL_BODIES = {
+    "50-CPUWeight.conf": "# systemd runtime control\n[Service]\nCPUWeight=100\n",
+    "50-IOWeight.conf": "# systemd runtime control\n[Service]\nIOWeight=100\n",
+}
+
+
+CONTROL_BODIES = {
+    "50-CPUWeight.conf": "# systemd runtime control\n[Service]\nCPUWeight=100\n",
+    "50-IOWeight.conf": "# systemd runtime control\n[Service]\nIOWeight=100\n",
+}
+
+
+class RuntimeControlDropinTests(unittest.TestCase):
+    UNIT = "khazlai-example.gateway.service"
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.fx = fixture(temporary.name)
+        self.setup, self.store, _, self.runtime = self.fx
+        self.manager = FakeManager(self.runtime)
+        patches = ExitStack()
+        self.addCleanup(patches.close)
+        for patcher in patched(self.fx, self.manager):
+            patches.enter_context(patcher)
+        self.assertEqual(
+            lifecycle.apply_stack(self.setup, self.store, execute=True)["status"],
+            "applied",
+        )
+
+    def _control_dir(self, unit=None):
+        unit = unit or self.UNIT
+        return self.runtime / "systemd" / "user.control" / (unit + ".d")
+
+    def _attach(self, contents, mode=0o644, unit=None):
+        unit = unit or self.UNIT
+        directory = self._control_dir(unit)
+        directory.mkdir(parents=True, exist_ok=True)
+        paths = []
+        for name, data in contents.items():
+            path = directory / name
+            if data is None:  # sentinel: symlink to a file with the same body
+                target = self.runtime / "systemd" / (name + ".real")
+                target.write_text(CONTROL_BODIES[name])
+                os.symlink(target, path)
+            else:
+                path.write_text(data)
+                path.chmod(mode)
+            paths.append(str(path))
+        row = self.manager.units[unit]
+        row["DropInPaths"] = " ".join(
+            p for p in (row.get("DropInPaths") or "").split() if "user.control" not in p
+        )
+        row["DropInPaths"] = " ".join(
+            p for p in (row["DropInPaths"] + " " + " ".join(paths)).split() if p
+        )
+        return directory
+
+    def _detach(self, unit=None):
+        row = self.manager.units[unit or self.UNIT]
+        row["DropInPaths"] = " ".join(
+            p for p in row["DropInPaths"].split() if "user.control" not in p
+        )
+        directory = self._control_dir(unit)
+        if directory.is_symlink():
+            directory.unlink()
+        elif directory.is_dir():
+            for path in directory.iterdir():
+                path.unlink()
+            directory.rmdir()
+
+    def _assert_rejected(self):
+        self.manager.commands.clear()
+        self.assertEqual(lifecycle.stack_status("example")["status"], "failed")
+        self.assertEqual(
+            lifecycle.stop_stack("example", execute=True)["status"], "failed"
+        )
+        self.assertFalse(
+            any(
+                command[:2] == ["systemctl", "--user"]
+                and command[2] in {"start", "stop", "cancel", "daemon-reload"}
+                for command in self.manager.commands
+            )
+        )
+
+    def test_default_control_dropins_keep_gateway_owned(self):
+        self._attach(CONTROL_BODIES)
+        self.assertEqual(lifecycle.stack_status("example")["status"], "observed")
+        self.assertEqual(
+            lifecycle.preflight(self.setup, self.store)["status"],
+            "preflight_passed",
+        )
+        self.assertEqual(
+            lifecycle.stop_stack("example", execute=True)["status"], "stopped"
+        )
+
+    def test_nondefault_or_tampered_control_files_fail(self):
+        cases = [
+            "# systemd runtime control\n[Service]\nCPUWeight=200\n",
+            "# c\n[Service]\nCPUWeight=100\nExecStop=/bin/false\n",
+            "# c\n[Service]\nCPUWeight=100\n[Install]\nWantedBy=x\n",
+            "# c\n[Service]\n",
+            "# c\n[Service]\nCPUWeight=100\nCPUWeight=100\n",
+        ]
+        for body in cases:
+            with self.subTest(body=body):
+                self._attach(
+                    {
+                        "50-CPUWeight.conf": body,
+                        "50-IOWeight.conf": CONTROL_BODIES["50-IOWeight.conf"],
+                    }
+                )
+                self._assert_rejected()
+                self._detach()
+
+    def test_control_file_metadata_and_location_rejections(self):
+        # wrong mode
+        self._attach(CONTROL_BODIES, mode=0o666)
+        self._assert_rejected()
+        self._detach()
+        # file is a symlink
+        self._attach(
+            {
+                "50-CPUWeight.conf": None,
+                "50-IOWeight.conf": CONTROL_BODIES["50-IOWeight.conf"],
+            }
+        )
+        self._assert_rejected()
+        self._detach()
+        # parent directory is a symlink
+        real_dir = self.runtime / "systemd" / "elsewhere"
+        real_dir.mkdir(parents=True)
+        for name, data in CONTROL_BODIES.items():
+            target = real_dir / name
+            target.write_text(data)
+            target.chmod(0o644)
+        control_root = self.runtime / "systemd" / "user.control"
+        control_root.mkdir(exist_ok=True)
+        directory = self._control_dir()
+        os.symlink(real_dir, directory)
+        row = self.manager.units[self.UNIT]
+        row["DropInPaths"] = " ".join(
+            (row.get("DropInPaths") or "").split()
+            + [str(directory / name) for name in CONTROL_BODIES]
+        )
+        self._assert_rejected()
+        self._detach()
+        # correct files under a different unit's directory
+        other = self._control_dir("khazlai-example.other.service")
+        other.mkdir(parents=True)
+        foreign = []
+        for name, data in CONTROL_BODIES.items():
+            target = other / name
+            target.write_text(data)
+            target.chmod(0o644)
+            foreign.append(str(target))
+        row = self.manager.units[self.UNIT]
+        row["DropInPaths"] = " ".join((row.get("DropInPaths") or "").split() + foreign)
+        self._assert_rejected()
+        self._detach()
+        # unknown control file name
+        self._attach({"50-MemoryHigh.conf": "[Service]\nMemoryHigh=1G\n"})
+        self._assert_rejected()
+        self._detach()

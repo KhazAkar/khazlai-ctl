@@ -46,8 +46,13 @@ payloads pin their artifact manifest:
 - `stable_diffusion_cpp.settings`: exactly `pipeline` (== `flux2`),
   `offload_to_cpu`, `diffusion_flash_attention`, `vae_tiling`
   (bools), `library_path` (same rules).
-- `bifrost`/`localai`/`valkey` settings are exactly `{}`; the
-  latter two are parsed but currently block generation.
+- `bifrost` settings are `{}` or exactly `file_only_startup`
+  (bool): `true` renders `BIFROST_SKIP_WRITE_CHECK=1` plus a bounded
+  restart burst, keeping read-only root/config and both DB stores
+  disabled; the FW16 producer selects it. An absent key retains the
+  legacy generation bytes and revision hashes.
+- `localai`/`valkey` settings are exactly `{}`; they are parsed but
+  currently block generation.
 
 Example (fixture values, not tuning recommendations or runtime
 qualification; replace fake pins with trusted values):
@@ -157,7 +162,7 @@ depends_on = []
 environment_files = ["/srv/example/secrets/gateway.env"]
 payload = { image = "registry.example.invalid/bifrost@sha256:2222222222222222222222222222222222222222222222222222222222222222" }
 admission = { required = false }
-settings = {}
+settings = { file_only_startup = true }
 
 [[routes]]
 name = "assistant"

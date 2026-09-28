@@ -5,11 +5,11 @@ AI stack on Linux. Home: [gitlab.com/khazlabz/khazlai-ctl](https://gitlab.com/kh
 
 **Not yet a migration-ready installer.** The current target is a
 Fedora host with packaged Podman and user-scope systemd services
-in standalone mode: a required Bifrost gateway, a standalone
-stable-diffusion.cpp image service and optional LocalAI services.
+running llama.cpp, standalone stable-diffusion.cpp and Bifrost.
+LocalAI utilities, Valkey and admission integration remain pending.
 Full LocalAI mode, Ubuntu, Docker, static Podman and LiteLLM
-remain unvalidated future targets. Nothing here installs,
-promotes or cuts over a stack.
+remain unvalidated targets. The default trio passed an approved
+FW16 session/API/rollback rehearsal; no boot activation or fleet cutover.
 
 ## Intended setup experience (not implemented yet)
 

@@ -213,13 +213,50 @@ def _gen_file(runtime, name, generation_id, filename):
     )
 
 
-def _dropins_ok(props, required=None):
+def _default_control_dropin(path, runtime, unit):
+    if runtime is None or unit is None:
+        return False
+    directory = os.path.join(runtime, "systemd", "user.control", unit + ".d")
+    allowed = {
+        os.path.join(directory, "50-CPUWeight.conf"): "CPUWeight=100",
+        os.path.join(directory, "50-IOWeight.conf"): "IOWeight=100",
+    }
+    if path not in allowed:
+        return False
+    try:
+        fd = archive.open_dir(directory)
+        try:
+            parent = archive.fingerprint(os.fstat(fd))
+            data, _ = archive.read_regular(
+                fd, os.path.basename(path), max_size=4096, owned_mode=0o644
+            )
+        finally:
+            os.close(fd)
+        fd = archive.open_dir(directory)
+        try:
+            if archive.fingerprint(os.fstat(fd)) != parent:
+                return False
+        finally:
+            os.close(fd)
+        lines = [
+            line.strip()
+            for line in data.decode("ascii").splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        ]
+        return lines == ["[Service]", allowed[path]]
+    except (OSError, archive.ArchiveError, UnicodeDecodeError):
+        return False
+
+
+def _dropins_ok(props, required=None, *, runtime=None, unit=None):
     dropins = props.get("DropInPaths", "")
     found = required is None
     for path in dropins.split():
         real = os.path.realpath(path)
         if required is not None and real == required:
             found = True
+            continue
+        if _default_control_dropin(path, runtime, unit):
             continue
         if not path or not real.startswith("/usr/lib/systemd/user/"):
             return False
@@ -263,7 +300,9 @@ def _owned_unit(props, runtime, name, service_id, bundle, generation_id):
             _unit_names(bundle)[service_id] + ".safety.conf",
         )
         return (
-            _dropins_ok(props, safety)
+            _dropins_ok(
+                props, safety, runtime=runtime, unit=_unit_names(bundle)[service_id]
+            )
             and props.get("ExecStop") == ""
             and props.get("ExecStopPost") == ""
             and props.get("KillMode") == "control-group"
@@ -273,7 +312,7 @@ def _owned_unit(props, runtime, name, service_id, bundle, generation_id):
         return False
     if os.path.realpath(fragment) != _gen_file(runtime, name, generation_id, filename):
         return False
-    return _dropins_ok(props)
+    return _dropins_ok(props, runtime=runtime, unit=_unit_names(bundle)[service_id])
 
 
 def _gateway_id(bundle):
@@ -408,7 +447,7 @@ def _check_runtime_scratch(runtime, bundle, rows):
 def _host_gates(bundle, env, runtime, report):
     if host.os_release_id() != "fedora":
         raise host.HostError("host is not Fedora")
-    for binary in ("systemctl", "systemd-analyze", "podman"):
+    for binary in ("systemctl", "systemd-analyze", "podman", "busctl"):
         if host._binary_path(binary) is None:
             raise host.HostError(f"missing packaged binary {binary}")
     if host.quadlet_generator() is None:

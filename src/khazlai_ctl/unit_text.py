@@ -68,9 +68,19 @@ def native_unit(stack, node_id, dependencies, device, library_path, argv, llama)
 
 
 def bifrost_container(
-    stack, node_id, dependencies, image, listen, environment_files, config_path
+    stack,
+    node_id,
+    dependencies,
+    image,
+    listen,
+    environment_files,
+    config_path,
+    *,
+    file_only_startup=False,
 ):
     lines = _unit_header(stack, node_id, dependencies)
+    if file_only_startup:
+        lines += ["StartLimitIntervalSec=60", "StartLimitBurst=3"]
     lines += [
         "",
         "[Container]",
@@ -89,6 +99,8 @@ def bifrost_container(
         f'Environment="APP_PORT={listen["port"]}"',
         'Environment="LOG_LEVEL=warn"',
     ]
+    if file_only_startup:
+        lines.append('Environment="BIFROST_SKIP_WRITE_CHECK=1"')
     for env_file in environment_files:
         lines.append(f"EnvironmentFile={quote_unit_arg(env_file)}")
     lines.append(

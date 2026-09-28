@@ -93,6 +93,14 @@ def file_at(report, path):
     return next(f for f in report["files"] if f["path"] == path)
 
 
+LEGACY_GATEWAY = {
+    "generation_id": "7b04d180850e7ad30f0b65f66a997d7408a676ff0724a82e06f475422d7d9c70",
+    "gateway_revision": "0b6e3ad687b6ef0271a36d2f015e3eac24fc05be68d6b12d5eab06d02a253093",
+    "unit_sha256": "cc8d443f25a57288218a231b7db385ee9281b1e73fd3ddddab964b199b5662ea",
+    "config_sha256": "95bb447a483888480f2175782e2f0826b2734ba2af1b242163392dbecd131d4d",
+}
+
+
 class GeneratedBundleTests(unittest.TestCase):
     def test_full_bundle_structure(self):
         setup = setup_profile()
@@ -316,6 +324,58 @@ class GeneratedBundleTests(unittest.TestCase):
         self.assertEqual(setup, frozen)
         report = pure_generate(setup)
         self.assertEqual(report["status"], "generated_unverified")
+
+    def test_bifrost_empty_settings_keeps_legacy_bytes(self):
+        report = pure_generate(setup_profile())
+        gateway = node(report, "gateway")
+
+        self.assertEqual(report["generation_id"], LEGACY_GATEWAY["generation_id"])
+        self.assertEqual(gateway["revision"], LEGACY_GATEWAY["gateway_revision"])
+        self.assertEqual(
+            hashlib.sha256(
+                file_at(report, gateway["definition"])["content"].encode()
+            ).hexdigest(),
+            LEGACY_GATEWAY["unit_sha256"],
+        )
+        self.assertEqual(
+            hashlib.sha256(
+                file_at(report, gateway["config"])["content"].encode()
+            ).hexdigest(),
+            LEGACY_GATEWAY["config_sha256"],
+        )
+
+    def test_bifrost_file_only_startup(self):
+        base = setup_profile()
+        svc(base, "gateway")["settings"] = {"file_only_startup": True}
+        report = pure_generate(base)
+        gateway = node(report, "gateway")
+        unit = file_at(report, gateway["definition"])["content"]
+        self.assertIn('Environment="BIFROST_SKIP_WRITE_CHECK=1"', unit)
+        self.assertIn("StartLimitIntervalSec=60", unit)
+        self.assertIn("StartLimitBurst=3", unit)
+        self.assertIn("ReadOnly=true", unit)
+        self.assertIn(
+            ",destination=/app/data/config.json,readonly,relabel=shared",
+            unit,
+        )
+        config = json.loads(file_at(report, gateway["config"])["content"])
+        self.assertEqual(config["config_store"], {"enabled": False})
+        self.assertEqual(config["logs_store"], {"enabled": False})
+        legacy = pure_generate(setup_profile())
+        for sid in ("worker", "image-service"):
+            self.assertEqual(
+                node(legacy, sid)["revision"], node(report, sid)["revision"]
+            )
+        self.assertNotEqual(node(legacy, "gateway")["revision"], gateway["revision"])
+
+    def test_bifrost_file_only_startup_validation(self):
+        for bad in (0, 1, "true"):
+            setup = setup_profile()
+            svc(setup, "gateway")["settings"] = {"file_only_startup": bad}
+            expect_invalid(setup)
+        setup = setup_profile()
+        svc(setup, "gateway")["settings"] = {"unknown": True}
+        expect_invalid(setup)
 
     def test_stable_revisions(self):
         setup = setup_profile()

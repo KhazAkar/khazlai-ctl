@@ -34,7 +34,7 @@ SD_SETTINGS_KEYS = {
     "vae_tiling",
     "library_path",
 }
-EMPTY_SETTINGS_COMPONENTS = {"bifrost", "localai", "valkey"}
+EMPTY_SETTINGS_COMPONENTS = {"localai", "valkey"}
 
 MODEL_SETTING_KEYS = {"context_size", "gpu_layers", "parallel", "threads"}
 
@@ -108,6 +108,12 @@ def _settings(service_id, component, settings, assigned, device):
         return _llama_settings(service_id, settings, assigned, device)
     if component == "stable_diffusion_cpp":
         return _sd_settings(service_id, settings)
+    if component == "bifrost":
+        if settings == {}:
+            return {}
+        _exact_keys(settings, {"file_only_startup"}, f"service {service_id} settings")
+        _strict_bool(settings["file_only_startup"], "file_only_startup")
+        return deepcopy(settings)
     if component in EMPTY_SETTINGS_COMPONENTS:
         _exact_keys(settings, set(), f"service {service_id} settings")
         return {}

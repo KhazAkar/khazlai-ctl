@@ -1,7 +1,8 @@
 # 014 - Reversible user-session deployment
 
-Status: implemented and covered by fake-manager fixture tests; the
-live operator-approved rehearsal is still pending.
+Status: implemented with fixtures and an approved FW16 live rehearsal
+on 2026-09-28: gateway chat/image requests, a chat-only change, runtime
+rollback and owned stop passed. Full-fleet migration remains incomplete.
 No permission to start the existing fleet or load models is implied.
 
 ## Context
@@ -51,8 +52,17 @@ SHA-256 pins and cached container digest. Stream model files, never read
 external environment-file contents for inspection, and reject aliases
 between protected inputs. Adoption is not a build or pin-approval process.
 
-Check Fedora, the user manager, packaged Podman/Quadlet, session paths,
-unit/container conflicts, listener availability and GPU device access.
+Check Fedora, the user manager, packaged Podman/Quadlet/busctl, session
+paths, unit/container conflicts, listener availability and GPU device
+access. Manager property reads may omit empty exec arrays even with
+`--all`; a typed read-only busctl get-property fallback proves the
+omitted value is an empty command array before accepting it, and every
+other missing property still fails closed. Runtime `user.control`
+drop-ins are accepted only for the runtime default resource files
+(`50-CPUWeight.conf`/`50-IOWeight.conf` containing exactly the default
+`=100` weight), verified by content with parent revalidation; any other
+control file still fails closed. `file_only_startup` limits rapid
+gateway startup failures to three starts per 60 seconds.
 Report observations and limits: these checks do not establish ROCm
 compatibility, model fit, physical GPU placement or model quality.
 
@@ -125,7 +135,7 @@ raw Quadlet/drop-in conflicts before any manager action. Config
 and unit definitions are verified against regeneration; pointer
 restoration plus prior-active touched services is exercised;
 interrupted partial registration and temporary pointer state are
-recoverable. Live model/GPU/API qualification is still pending.
+recoverable. General model/GPU qualification remains outside this evidence.
 
 ## Consequences
 
@@ -150,3 +160,9 @@ recoverable. Live model/GPU/API qualification is still pending.
 - A resident reconciler or generic workflow engine: unnecessary.
 - Persistent enablement on the first deployment: deferred until the
   session lifecycle has real-host evidence.
+
+FW16 ADR 031 records the bounded live evidence and initial failures.
+The initial pending operation recovered after the typed-property fix.
+The successful sequence preserved image/gateway process identities
+through the chat change and rollback, then stopped the owned trio.
+This is not a benchmark score, universal model-fit claim or fleet cutover.

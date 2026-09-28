@@ -55,8 +55,8 @@ stack on Linux hosts. Migration and generalization are incomplete.
   `rollback`, `stop`, `recover`, `status`, `logs` over
   `$XDG_RUNTIME_DIR/khazlai/<stack>` state with pending journal +
   cooperative flock (`host.py`/`session_io.py`/`preflight.py`/
-  `lifecycle.py`); fake-manager lifecycle fixtures plus FW16
-  read-only host preflight; inference/rollback unqualified, no boot enablement.
+  `lifecycle.py`); fixture coverage plus an approved FW16 session/API/
+  chat-only rollback rehearsal; no boot enablement or full-fleet qualification.
 - `plan-stack` implemented (`stack_schema.py`, `stack_plan.py`,
   `stack_changes.py`, `cli.py`): strict `local_ai_stack` profile
   validation plus a pure deterministic plan; never renders,
@@ -161,8 +161,8 @@ Remaining acceptance blockers:
   secrets/weights handling, cutover prerequisites, observable
   failures and an intact old deployment until cutover is approved.
 
-Next: approved live rehearsal (ADR 014), then bench exchange and
-guided setup (ADR 009/015); no resident manager.
+Next: utility/cache/admission coverage, bench exchange (ADR 015) and
+guided setup (ADR 009); no resident manager.
 
 ## Migration inventory
 

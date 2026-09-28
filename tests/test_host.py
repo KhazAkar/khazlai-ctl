@@ -194,6 +194,104 @@ class ShowUnitTests(unittest.TestCase):
         with self.assertRaises(host.HostError):
             self._call(0, out)
 
+    def test_omitted_empty_commands_require_typed_bus_proof(self):
+        out = "".join(
+            line
+            for line in _props().splitlines(keepends=True)
+            if not line.startswith(("ExecStop=", "ExecStopPost="))
+        )
+        proof = '{"type":"a(sasbttttuii)","data":[]}\n'
+        with mock.patch.object(
+            host, "capture", side_effect=[(0, out), (0, proof * 2)]
+        ) as capture:
+            result = host.show_unit("demo-a_b@2.service", {})
+        self.assertEqual(result["ExecStop"], "")
+        self.assertEqual(result["ExecStopPost"], "")
+        self.assertIn("--all", capture.call_args_list[0].args[0])
+        self.assertEqual(
+            capture.call_args_list[1].args[0],
+            [
+                "busctl",
+                "--user",
+                "--json=short",
+                "get-property",
+                "org.freedesktop.systemd1",
+                "/org/freedesktop/systemd1/unit/demo_2da_5fb_402_2eservice",
+                "org.freedesktop.systemd1.Service",
+                "ExecStop",
+                "ExecStopPost",
+            ],
+        )
+
+    def test_omitted_only_execstoppost_keeps_present_execstop(self):
+        props = _props(ExecStop="unsafe cleanup")
+        out = "".join(
+            line
+            for line in props.splitlines(keepends=True)
+            if not line.startswith("ExecStopPost=")
+        )
+        proof = '{"type":"a(sasbttttuii)","data":[]}\n'
+        with mock.patch.object(
+            host, "capture", side_effect=[(0, out), (0, proof)]
+        ) as capture:
+            result = host.show_unit("demo.service", {})
+        self.assertEqual(result["ExecStop"], "unsafe cleanup")
+        self.assertEqual(result["ExecStopPost"], "")
+        self.assertEqual(capture.call_args_list[1].args[0][-1], "ExecStopPost")
+        self.assertNotIn("ExecStop", capture.call_args_list[1].args[0][7:])
+
+    def test_omitted_commands_bad_proofs_fail_closed(self):
+        props = _props()
+        out = "".join(
+            line
+            for line in props.splitlines(keepends=True)
+            if not line.startswith(("ExecStop=", "ExecStopPost="))
+        )
+        proof = '{"type":"a(sasbttttuii)","data":[]}\n'
+        cases = [
+            (1, proof * 2),  # busctl rc nonzero
+            (0, ""),  # empty output
+            (0, '{"type":"as","data":[]}\n' * 2),  # wrong type
+            (0, '{"type":"a(sasbttttuii)","data":[["command"]]}\n' * 2),
+            (0, "not-json\n" * 2),  # malformed JSON
+            (0, '{"type":"a(sasbttttuii)"}\n' * 2),  # missing data key
+            (0, proof),  # wrong response count
+        ]
+        for rc, reply in cases:
+            with (
+                self.subTest(reply=reply[:60]),
+                mock.patch.object(host, "capture", side_effect=[(0, out), (rc, reply)]),
+                self.assertRaises(host.HostError),
+            ):
+                host.show_unit("demo.service", {})
+
+    def test_unit_object_path_encoding(self):
+        self.assertEqual(
+            host._unit_object_path("1demo.service"),
+            "/org/freedesktop/systemd1/unit/_31demo_2eservice",
+        )
+        self.assertEqual(
+            host._unit_object_path("demo-a_b@2.service"),
+            "/org/freedesktop/systemd1/unit/demo_2da_5fb_402_2eservice",
+        )
+
+    def test_target_and_not_found_never_query_bus(self):
+        props = _props()
+        out = "".join(
+            line
+            for line in props.splitlines(keepends=True)
+            if not line.startswith(
+                ("MainPID=", "ExecStop=", "ExecStopPost=", "KillMode=")
+            )
+        )
+        for unit, reply in (
+            ("demo.target", out),
+            ("demo.service", _props(LoadState="not-found")),
+        ):
+            with mock.patch.object(host, "capture", return_value=(0, reply)) as capture:
+                host.show_unit(unit, {})
+            self.assertEqual(capture.call_count, 1)
+
     def test_unknown_value_fails(self):
         with self.assertRaises(host.HostError):
             self._call(0, _props(LoadState="purple"))

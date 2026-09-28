@@ -170,6 +170,7 @@ def _service_bundle(
             record["listen"],
             record["environment_files"],
             config_path,
+            file_only_startup=record["settings"].get("file_only_startup", False),
         )
     files.append((definition_path, unit_text))
     entry = {

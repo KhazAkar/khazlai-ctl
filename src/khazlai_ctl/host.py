@@ -221,12 +221,60 @@ def _parse_properties(output):
     return props
 
 
+def _unit_object_path(name):
+    label = "".join(
+        chr(byte)
+        if 65 <= byte <= 90 or 97 <= byte <= 122 or (index > 0 and 48 <= byte <= 57)
+        else f"_{byte:02x}"
+        for index, byte in enumerate(name.encode("utf-8"))
+    )
+    return "/org/freedesktop/systemd1/unit/" + (label or "_")
+
+
+def _confirm_empty_exec_properties(name, properties, env):
+    rc, output = capture(
+        [
+            "busctl",
+            "--user",
+            "--json=short",
+            "get-property",
+            "org.freedesktop.systemd1",
+            _unit_object_path(name),
+            "org.freedesktop.systemd1.Service",
+            *properties,
+        ],
+        timeout=30,
+        env=env,
+    )
+    if rc != 0:
+        raise HostError(f"could not verify omitted command properties for {name}")
+    lines = output.splitlines()
+    if len(lines) != len(properties):
+        raise HostError("unexpected command-property response count")
+    for key, line in zip(properties, lines, strict=True):
+        try:
+            value = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise HostError("malformed command-property response") from exc
+        if (
+            not isinstance(value, dict)
+            or set(value) != {"type", "data"}
+            or value["type"] != "a(sasbttttuii)"
+            or value["data"] != []
+        ):
+            raise HostError(
+                f"omitted {key} was not proven to be an empty command array"
+            )
+    return dict.fromkeys(properties, "")
+
+
 def show_unit(name, env):
     rc, out = capture(
         [
             "systemctl",
             "--user",
             "show",
+            "--all",
             "--property="
             + ",".join(
                 k for k in sorted(_VALID_PROPERTIES) if k not in ("Version", "UnitPath")
@@ -252,8 +300,14 @@ def show_unit(name, env):
     }
     if name.endswith(".service"):
         required |= {"MainPID", "ExecStop", "ExecStopPost", "KillMode"}
-    if not required <= set(props):
+    missing = required - set(props)
+    omitted_commands = missing & {"ExecStop", "ExecStopPost"}
+    if missing - omitted_commands:
         raise HostError("manager response missing properties")
+    if omitted_commands:
+        props.update(
+            _confirm_empty_exec_properties(name, sorted(omitted_commands), env)
+        )
     return props
 
 
