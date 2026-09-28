@@ -140,6 +140,9 @@ def localai_container(
     settings,
     models_dir,
     asset_mounts,
+    *,
+    legacy_webui_flag=False,
+    use_host_user=True,
 ):
     """Fixed LocalAI utility unit; returns (unit text, in-container argv)."""
     import ipaddress
@@ -183,7 +186,7 @@ def localai_container(
         "--auto-upgrade-backends=false",
         "--galleries=[]",
         "--backend-galleries=[]",
-        "--disable-webui",
+        "--disable-webui" if legacy_webui_flag else "--disable-web-ui",
         "--disable-runtime-settings",
         "--disable-gallery-endpoint",
         "--disable-mcp",
@@ -211,6 +214,8 @@ def localai_container(
         "Exec=" + " ".join(quote_unit_arg(arg) for arg in argv),
         f'Mount="type=bind,source={models_dir},destination=/models,readonly,relabel=shared"',
     ]
+    if use_host_user:
+        lines += ["User=%U", "Group=%G"]
     for source, destination in asset_mounts:
         lines.append(
             f'Mount="type=bind,source={source},destination={destination},readonly,relabel=shared"'

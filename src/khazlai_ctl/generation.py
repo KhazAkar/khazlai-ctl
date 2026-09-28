@@ -36,7 +36,7 @@ RENDERER_VERSIONS = {
     "llama_cpp": 1,
     "stable_diffusion_cpp": 1,
     "bifrost": 3,
-    "localai": 1,
+    "localai": 2,
 }
 LEGACY_RENDERER_VERSIONS = {
     "generation": 1,
@@ -49,7 +49,7 @@ _SUPPORTED_RENDERER_VERSIONS = {
     "llama_cpp": {1},
     "stable_diffusion_cpp": {1},
     "bifrost": {2, 3},
-    "localai": {1},
+    "localai": {1, 2},
 }
 
 
@@ -230,6 +230,8 @@ def _service_bundle(
             record["settings"],
             models_dir,
             mounts,
+            legacy_webui_flag=renderer_version == 1,
+            use_host_user=renderer_version >= 2,
         )
     else:
         argv = []

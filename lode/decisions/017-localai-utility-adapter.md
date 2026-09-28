@@ -47,7 +47,16 @@ separate packages; nothing assumes the base image ships them.
   and `--external-grpc-backends` sorted by role. The kong flag name
   for the assistant flag was not verified offline, so the environment
   variable form is used instead.
-- Renderer: `localai` version 1; legacy maps stay frozen (ADR 016).
+- Renderer: `localai` version 2 is current; version 1 is retained
+  byte-exact with the known-incorrect `--disable-webui` flag (an
+  offline help probe on the prepared candidate image reported
+  `unknown flag --disable-webui, did you mean "--disable-web-ui"?`).
+  v2 also sets `User=%U`/`Group=%G`, running the service as the
+  operator under keep-id so private config and asset mounts are
+  readable regardless of the image's build-time `USER` (the prepared
+  image intentionally bakes `USER 0`). New candidates use v2;
+  existing v1 stages must be regenerated before activation. Legacy
+  maps stay frozen (ADR 016).
   Lifecycle treats both supported container components (bifrost,
   localai; valkey stays unsupported) uniformly: each
   gets its own `zz-khazlai.conf` safety override, ownership check,

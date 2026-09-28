@@ -276,7 +276,7 @@ class LocalaiGenerationTests(unittest.TestCase):
         self.unit = content_of(self.report, self.utility["definition"])
 
     def test_renderer_version_and_revision(self):
-        self.assertEqual(self.report["renderer_versions"]["localai"], 1)
+        self.assertEqual(self.report["renderer_versions"]["localai"], 2)
         generation.generate_stack(utility_profile(), "/srv/store")
         recipe_entry = self.utility["revision"]
         self.assertTrue(len(recipe_entry) == 64)
@@ -361,6 +361,8 @@ class LocalaiGenerationTests(unittest.TestCase):
         self.assertIn("NoNewPrivileges=true", unit)
         self.assertIn("UserNS=keep-id", unit)
         self.assertIn("Entrypoint=/usr/bin/env", unit)
+        self.assertIn("User=%U", unit)
+        self.assertIn("Group=%G", unit)
         self.assertIn("Tmpfs=/tmp:rw,nodev,nosuid,noexec,size=64m,mode=1777", unit)
         self.assertFalse(
             any(
@@ -383,10 +385,11 @@ class LocalaiGenerationTests(unittest.TestCase):
             '"--max-active-backends=3"',
             '"--autoload-galleries=false"',
             '"--galleries=[]"',
-            '"--disable-webui"',
+            '"--disable-web-ui"',
             '"--disable-runtime-settings"',
             '"--disable-gallery-endpoint"',
             '"--disable-mcp"',
+            '"--disable-agents"',
             '"HF_HUB_OFFLINE=1"',
             '"LOCALAI_DISABLE_ASSISTANT=true"',
             '"LOCALAI_DISABLE_HARDWARE_DEFAULTS=true"',
@@ -456,6 +459,53 @@ class LocalaiGenerationTests(unittest.TestCase):
         svc(profile, "utility")["environment_files"] = ["/etc/x.env"]
         report = report_for(profile)
         self.assertEqual(report["status"], "blocked")
+
+
+LEGACY_UTILITY_V1 = {
+    "revision": "87c031f98521bfa5f62528e27a7a4dd33048c5b6aa66dd39980f3cb8c493685a",
+    "definition_sha256": "8e0c1719bc7ae942740bf843d16b7047f77ce3812424fd21052389626d9a8721",
+}
+
+
+class LocalaiRendererVersionTests(unittest.TestCase):
+    def test_v1_retains_legacy_flag_and_revision(self):
+        legacy_map = {
+            "generation": 1,
+            "bifrost": 3,
+            "llama_cpp": 1,
+            "stable_diffusion_cpp": 1,
+            "localai": 1,
+        }
+        v1 = generation.generate_stack(
+            utility_profile(), "/srv/store", renderer_versions=legacy_map
+        )
+        utility = service_of(v1, "utility")
+        unit = content_of(v1, utility["definition"])
+        self.assertIn('"--disable-webui"', unit)
+        self.assertNotIn("--disable-web-ui", unit)
+        self.assertNotIn("User=%U", unit)
+        self.assertNotIn("Group=%G", unit)
+        self.assertEqual(utility["revision"], LEGACY_UTILITY_V1["revision"])
+        self.assertEqual(
+            hashlib.sha256(unit.encode()).hexdigest(),
+            LEGACY_UTILITY_V1["definition_sha256"],
+        )
+        # v2 changes only the utility revision
+        v2 = generation.generate_stack(utility_profile(), "/srv/store")
+        self.assertNotEqual(utility["revision"], service_of(v2, "utility")["revision"])
+        for sid in ("worker", "image-service", "gateway"):
+            self.assertEqual(
+                service_of(v1, sid)["revision"],
+                service_of(v2, sid)["revision"],
+            )
+        self.assertIn(
+            '"--disable-web-ui"',
+            content_of(v2, service_of(v2, "utility")["definition"]),
+        )
+        self.assertNotIn(
+            '"--disable-webui"',
+            content_of(v2, service_of(v2, "utility")["definition"]),
+        )
 
 
 class ImageDigestLocalIdTests(unittest.TestCase):
@@ -983,6 +1033,65 @@ class LocalaiLifecycleTests(unittest.TestCase):
             report = lifecycle.preflight(local, self.store)
         self.assertEqual(report["status"], "failed", report)
 
+    def test_rollback_restores_v1_renderer_flag(self):
+        # stage/publish/apply under localai renderer v1 (keeps --disable-webui)
+        v1_stage = str(self.runtime.parent / "v1-stage")
+        with mock.patch.dict(generation.RENDERER_VERSIONS, {"localai": 1}):
+            generation_stage.stage_generation(
+                self.setup, self.store, v1_stage, execute=True
+            )
+            generation_store.publish_generation(
+                self.setup, self.store, v1_stage, execute=True
+            )
+            applied = lifecycle.apply_stack(self.setup, self.store, execute=True)
+        self.assertEqual(applied["status"], "applied", applied)
+        v1_gen = applied["generation_id"]
+        record = json.loads(
+            (self.root / "generations" / v1_gen / "record.json").read_text()
+        )
+        self.assertEqual(record["schema_version"], 2)
+        self.assertEqual(record["renderer_versions"]["localai"], 1)
+        unit_text_v1 = (
+            self.root / "generations" / v1_gen / "khazlai-example.utility.container"
+        ).read_text()
+        self.assertIn('"--disable-webui"', unit_text_v1)
+
+        # apply the same setup under the new default (v2)
+        natives = {
+            n: self.manager.units[n]["MainPID"]
+            for n in (
+                "khazlai-example.worker.service",
+                "khazlai-example.image-service.service",
+                "khazlai-example.gateway.service",
+            )
+        }
+        stage = str(self.runtime.parent / "v2-stage")
+        generation_stage.stage_generation(self.setup, self.store, stage, execute=True)
+        generation_store.publish_generation(self.setup, self.store, stage, execute=True)
+        preview = lifecycle.apply_stack(self.setup, self.store, execute=False)
+        self.assertEqual(preview["changed_services"], ["utility"], preview)
+        applied = lifecycle.apply_stack(self.setup, self.store, execute=True)
+        self.assertEqual(applied["status"], "applied", applied)
+        self.assertNotEqual(applied["generation_id"], v1_gen)
+        record = json.loads(
+            (
+                self.root / "generations" / applied["generation_id"] / "record.json"
+            ).read_text()
+        )
+        self.assertEqual(record["renderer_versions"]["localai"], 2)
+        for name, pid in natives.items():
+            self.assertEqual(self.manager.units[name]["MainPID"], pid)
+
+        # rollback regenerates the v1 record's bytes via its recorded map
+        back = lifecycle.rollback_stack("example", execute=True)
+        self.assertEqual(back["status"], "rolled_back", back)
+        self.assertEqual(back["generation_id"], v1_gen)
+        self.assertEqual(lifecycle.stack_status("example")["status"], "observed")
+        self.assertEqual(
+            lifecycle.stop_stack("example", execute=True)["status"], "stopped"
+        )
+        self.assertEqual(self.manager.containers, {})
+
 
 class QuadletOfflineParseTests(unittest.TestCase):
     """Real packaged quadlet binary parses generated units offline."""
@@ -1020,6 +1129,7 @@ class QuadletOfflineParseTests(unittest.TestCase):
             self.assertIn("---khazlai-example.utility.service---", result.stdout)
             text = result.stdout
             self.assertIn("--entrypoint=/usr/bin/env", text)
+            self.assertIn("--user %U:%G", text)
             self.assertIn("-i PATH=/usr/bin:/bin", text)
             self.assertIn("\\x20", text)  # space paths escaped
             self.assertIn("ExecStop=", text)  # default present; override clears
