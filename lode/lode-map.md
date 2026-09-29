@@ -73,8 +73,8 @@
   (renderer retention through full-fleet rehearsal)
 - `decisions/018-response-cache.md` -- disposable Valkey cache and
   explicit Bifrost response-cache policy: ephemeral-only storage,
-  generated valkey.conf/unit, namespace identity, fixture-covered
-  read-only cache-status observation
+  generated valkey.conf/unit, namespace identity, read-only
+  cache-status observation; bounded direct-mode rehearsal passed
 
 ## Not in this repo
 

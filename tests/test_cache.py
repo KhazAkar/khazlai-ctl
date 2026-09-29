@@ -304,8 +304,8 @@ def valkey_files(report):
 class CacheGenerationTests(unittest.TestCase):
     def test_renderer_versions(self):
         report = pure_generate(cache_profile(policy=direct_cache()))
-        self.assertEqual(report["renderer_versions"]["bifrost"], 4)
-        self.assertEqual(report["renderer_versions"]["valkey"], 1)
+        self.assertEqual(report["renderer_versions"]["bifrost"], 5)
+        self.assertEqual(report["renderer_versions"]["valkey"], 2)
 
     def test_old_bifrost_with_cache_blocked(self):
         profile = cache_profile(policy=direct_cache())
@@ -363,7 +363,7 @@ class CacheGenerationTests(unittest.TestCase):
         report = pure_generate(profile)
         config = gateway_config(report)
         self.assertEqual(config["plugins"], [])
-        self.assertFalse(config["vector_store"]["enabled"])
+        self.assertNotIn("vector_store", config)
         entry = next(s for s in report["services"] if s["component"] == "bifrost")
         self.assertEqual(entry["cache_contract"]["mode"], "off")
 
@@ -409,9 +409,7 @@ class CacheGenerationTests(unittest.TestCase):
         self.assertIn("Entrypoint=/usr/bin/env\n", unit)
         self.assertIn('"valkey-server"', unit)
         self.assertIn("/etc/khazlai/valkey.conf", unit)
-        self.assertIn(
-            "Tmpfs=/data:rw,nodev,nosuid,noexec,size=16m,mode=0700,uid=%U,gid=%G", unit
-        )
+        self.assertIn("Tmpfs=/data:rw,nodev,nosuid,noexec,size=16m,mode=1777", unit)
         self.assertNotIn("EnvironmentFile", unit)
         self.assertEqual(
             entry["argv"],
@@ -498,6 +496,54 @@ class CacheGenerationTests(unittest.TestCase):
             ]
             self.assertNotEqual(ref, ns)
 
+    def test_valkey_renderer_v1_freezes_and_v2_fixes_tmpfs(self):
+        profile = cache_profile(policy=direct_cache())
+        components = {svc_["component"] for svc_ in profile["services"]}
+        v1map = {
+            "generation": 1,
+            **{c: 1 if c != "bifrost" else 4 for c in components},
+        }
+        v1map["valkey"] = 1
+        v1 = generation.generate_stack(
+            profile, "/srv/khazlai-store", renderer_versions=v1map
+        )
+        svc1 = next(s for s in v1["services"] if s["component"] == "valkey")
+        f1 = {f["path"]: f["content"] for f in v1["files"]}
+        self.assertEqual(
+            svc1["revision"],
+            "d18b7a0f60bfd99580d3e365d3d792e117e066c2988794127e0d3a64371812b9",
+        )
+        self.assertEqual(
+            hashlib.sha256(f1[svc1["definition"]].encode()).hexdigest(),
+            "ff8c743b34f51fb3cc8f11f461f566a83b71f1f0e14b89aafb6b417762870533",
+        )
+        self.assertIn("uid=%U", f1[svc1["definition"]])
+
+        v2 = generation.generate_stack(
+            profile, "/srv/khazlai-store", renderer_versions=dict(v1map, valkey=2)
+        )
+        self.assertEqual(v2["renderer_versions"]["valkey"], 2)
+        self.assertEqual(v2["renderer_versions"]["bifrost"], 4)
+        unit2 = valkey_files(v2)[valkey_entry(v2)["definition"]]
+        self.assertNotIn("uid=%U", unit2)
+        self.assertNotIn("gid=%G", unit2)
+        self.assertIn("mode=1777", unit2)
+
+        # renderer selection feeds the cache namespace, so cache and
+        # gateway revisions change; native revisions stay frozen
+        r1 = {s["id"]: s["revision"] for s in v1["services"]}
+        r2 = {s["id"]: s["revision"] for s in v2["services"]}
+        self.assertNotEqual(r1["cache"], r2["cache"])
+        self.assertNotEqual(r1["gateway"], r2["gateway"])
+        for sid in ("worker", "image-service"):
+            self.assertEqual(r1[sid], r2[sid], sid)
+        gw1 = next(s for s in v1["services"] if s["component"] == "bifrost")
+        gw2 = next(s for s in v2["services"] if s["component"] == "bifrost")
+        self.assertNotEqual(
+            gw1["cache_contract"]["namespace"],
+            gw2["cache_contract"]["namespace"],
+        )
+
     def test_namespace_changes_on_image(self):
         profile = cache_profile(policy=direct_cache())
         svc(profile, "cache")["payload"]["image"] = (
@@ -518,6 +564,51 @@ class CacheGenerationTests(unittest.TestCase):
         worker_off = next(s for s in off["services"] if s["id"] == "worker")
         worker_none = next(s for s in none["services"] if s["id"] == "worker")
         self.assertEqual(worker_off["revision"], worker_none["revision"])
+
+    def test_bifrost_v4_off_shape_frozen_and_v5_omits_vector_store(self):
+        profile = cache_profile(policy={"mode": "off"})
+        components = {svc_["component"] for svc_ in profile["services"]}
+        v4map = {
+            "generation": 1,
+            **{c: 1 if c != "bifrost" else 4 for c in components},
+        }
+        v4map["valkey"] = 2
+        v4 = generation.generate_stack(
+            profile, "/srv/khazlai-store", renderer_versions=v4map
+        )
+        gw4 = next(s for s in v4["services"] if s["component"] == "bifrost")
+        f4 = {f["path"]: f["content"] for f in v4["files"]}
+        cfg4 = json.loads(f4[gw4["config"]])
+        # historical v4 emits the bad shape: vector_store.enabled=false
+        self.assertEqual(
+            gw4["revision"],
+            "7f8e130860e5e2e1c67ce3d6bde3b061d5cf434fb44d3a0ab07a5407f4cea4ca",
+        )
+        self.assertEqual(
+            hashlib.sha256(f4[gw4["config"]].encode()).hexdigest(),
+            "e6e4d29ce3081f238a18b3b6a3d485b70833d76bca1d89cb9a53841e418b4f4c",
+        )
+        self.assertEqual(cfg4["vector_store"], {"enabled": False})
+        self.assertEqual(cfg4["plugins"], [])
+
+        # current v5: explicit off policy and implicit {} both omit
+        # vector_store entirely while keeping plugins=[]
+        for candidate in (
+            cache_profile(policy={"mode": "off"}),
+            cache_profile(),
+        ):
+            v5 = pure_generate(candidate)
+            cfg5 = gateway_config(v5)
+            self.assertNotIn("vector_store", cfg5)
+            self.assertEqual(cfg5["plugins"], [])
+
+        # v4->v5 off: only gateway revision changes
+        r4 = {s["id"]: s["revision"] for s in v4["services"]}
+        v5 = pure_generate(profile)
+        r5 = {s["id"]: s["revision"] for s in v5["services"]}
+        self.assertNotEqual(r4["gateway"], r5["gateway"])
+        for sid in ("worker", "image-service", "cache"):
+            self.assertEqual(r4[sid], r5[sid], sid)
 
     def test_worker_change_with_mode_off_keeps_gateway_revision(self):
         off = cache_profile(policy={"mode": "off"})

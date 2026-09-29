@@ -110,9 +110,9 @@ configuration generation, readiness checks and session lifecycle.
 LocalAI utilities passed a bounded five-API rehearsal with scoped
 switch/rollback (ADR 017); speech Content-Type compatibility and
 wider qualification remain. ROCm provisioning and admission remain
-incomplete; an ephemeral Valkey response-cache adapter is
-fixture-covered (ADR 018); further candidates come from
-`local-llm-setup`.
+incomplete; an ephemeral Valkey response-cache adapter passed a
+bounded direct-mode rehearsal (ADR 018, FW ADR 033); further
+candidates come from `local-llm-setup`.
 
 ## Migration readiness (delivery goal)
 

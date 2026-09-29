@@ -1,9 +1,20 @@
 # 018 - Disposable Valkey and explicit response-cache policy
 
-Status: fixture implementation done - schema, generation, lifecycle
-ownership and the read-only cache-status observation are covered by
-fixtures only. Runtime qualification on the FW16 rehearsal stack
-remains pending; no live cache endpoint has been exercised.
+Status: implemented. A bounded direct-mode rehearsal passed on the
+FW16 stack (FW ADR 033): miss/hit on two namespaces, namespace-bound
+rollback, cache-off native forwarding and stop/recovery, all inside
+explicit scope. True semantic mode remains fixture-only pending a
+separate qualification; persistence is unsupported.
+
+Renderer: valkey version 2 is current. Version 1 remains byte-frozen
+for retained generations; its `Tmpfs=...mode=0700,uid=%U,gid=%G` is
+rejected by Podman's tmpfs option parser at unit start, so v1 cannot
+run. Version 2 uses `mode=1777` (private tmpfs, no host volume) under
+keep-id; the operator-owned unixsocketperm 700 still restricts the
+socket. The offline Quadlet parser accepts v1, so this defect was
+only caught by a real (failed) start - dry-run parsing does not
+validate mount options. A bounded container probe verified /data
+write/read as the operator UID under keep-id with mode=1777.
 
 ## Evidence and scope
 
@@ -55,17 +66,20 @@ without search support is insufficient.
 
 ## Generated behavior and identity
 
-Valkey renderer 1 generates valkey.conf and a Quadlet. Its config fixes
+Valkey renderer 2 generates valkey.conf and a Quadlet. Its config fixes
 loopback binding, protected mode, foreground execution, stdout logging,
 save "", appendonly no, /data, the chosen memory/eviction settings and
 loadmodule. Lifecycle ownership, pinned-image preflight, safety overrides
 and verified-ID cleanup include Valkey alongside other managed containers.
 
-Bifrost renderer 4 explicitly emits plugins=[] and vector_store.enabled=false
-when off. Enabled mode generates the plugin and Redis connection from
-typed intent. cache_by_model/provider are true; exclude_system_prompt is
-false. Version 2/3 output remains frozen; historical renderer selection
-cannot silently discard newly declared cache policy.
+Bifrost renderer 5 explicitly emits plugins=[] and omits the
+vector_store block when off: the pinned binary rejects a vector_store
+section without a concrete type even when disabled. Enabled mode
+generates the plugin and Redis connection from typed intent.
+cache_by_model/provider are true; exclude_system_prompt is false.
+Version 2/3/4 output remains frozen, including v4's invalid disabled
+vector_store block; historical renderer selection cannot silently
+discard newly declared cache policy.
 
 The cache namespace is khazlai_ plus SHA-256 of canonical resolved setup,
 store root and selected renderer versions. This deliberately includes all
@@ -92,7 +106,8 @@ the effective configuration against generated expectations and requires the
 declared search module. Ownership/identity is rechecked after inspection.
 It never executes CONFIG SET, clears data, loads a model or repairs state.
 The report separates observed Valkey settings from declared gateway policy.
-It cannot establish Bifrost's effective plugin configuration or cache hits.
+It cannot establish Bifrost's effective plugin configuration or cache
+hits; endpoint rehearsals remain separate evidence.
 
 Bench must use an explicitly cache-off generation or an explicitly selected
 direct backend route when response caching would invalidate measurement.
@@ -110,3 +125,11 @@ incidental test. A future approved isolated rehearsal must verify effective
 Valkey settings, search commands, misses/hits, off behavior, stale-evidence
 rejection and scoped rollback, using pinned inputs and reviewed resources.
 Semantic relevance and false-positive policy require separate evidence.
+
+Rehearsal notes: StartLimitIntervalSec=60/StartLimitBurst=3 count
+intentional scoped starts too, so rapid apply/rollback sequences can
+leave a unit rate-limited and block rollback or recovery until the
+window expires; the approved run paced gateway transitions at 65
+seconds. ctl does not pace operations or reset rate limits itself.
+Cache content is not snapshotted; a restored namespace may hit
+unchanged entries until expiry, but no data restore is promised.

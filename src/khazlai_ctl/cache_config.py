@@ -47,9 +47,15 @@ def cache_contract(resolved_setup, store_root, renderer_versions):
     return result
 
 
-def bifrost_cache_fields(contract, services, models_by_id):
+def bifrost_cache_fields(
+    contract, services, models_by_id, *, legacy_disabled_store=False
+):
     if contract["mode"] == "off":
-        return {"plugins": [], "vector_store": {"enabled": False}}
+        if legacy_disabled_store:
+            return {"plugins": [], "vector_store": {"enabled": False}}
+        # the pinned gateway rejects a vector_store block without a
+        # concrete type even when disabled; omit it instead
+        return {"plugins": []}
     policy = contract["policy"]
     cache = next(s for s in services if s["id"] == policy["service"])
     address = cache["listen"]["host"]

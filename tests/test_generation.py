@@ -1330,7 +1330,7 @@ class RendererVersionTests(unittest.TestCase):
         report = pure_generate(setup_profile())
         self.assertEqual(
             report["renderer_versions"],
-            self._versions(bifrost=4),
+            self._versions(bifrost=5),
         )
         unit = file_at(report, node(report, "gateway")["definition"])["content"]
         self.assertIn('Environment="BIFROST_SKIP_WRITE_CHECK=1"', unit)
@@ -1408,7 +1408,7 @@ class RendererVersionTests(unittest.TestCase):
             {"generation": 1, "llama_cpp": 1, "stable_diffusion_cpp": 1, "bifrost": 2},
         )
         selected["bifrost"] = 99
-        self.assertEqual(generation.RENDERER_VERSIONS["bifrost"], 4)
+        self.assertEqual(generation.RENDERER_VERSIONS["bifrost"], 5)
         self.assertEqual(requested["bifrost"], 2)
 
 

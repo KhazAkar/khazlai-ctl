@@ -126,6 +126,8 @@ def valkey_container(
     listen,
     settings,
     config_path,
+    *,
+    legacy_tmpfs_ownership=False,
 ):
     """Fixed Valkey cache unit; returns (unit text, in-container argv).
 
@@ -140,6 +142,7 @@ def valkey_container(
         "valkey-server",
         "/etc/khazlai/valkey.conf",
     ]
+    tmpfs_options = "mode=0700,uid=%U,gid=%G" if legacy_tmpfs_ownership else "mode=1777"
     lines = _unit_header(stack, node_id, dependencies)
     lines += ["StartLimitIntervalSec=60", "StartLimitBurst=3"]
     lines += [
@@ -166,7 +169,7 @@ def valkey_container(
         'Mount="type=bind,source='
         + config_path
         + ',destination=/etc/khazlai/valkey.conf,readonly,relabel=shared"',
-        f"Tmpfs=/data:rw,nodev,nosuid,noexec,size={settings['scratch_size_mib']}m,mode=0700,uid=%U,gid=%G",
+        f"Tmpfs=/data:rw,nodev,nosuid,noexec,size={settings['scratch_size_mib']}m,{tmpfs_options}",
         "",
         "[Service]",
         "UnsetEnvironment=CONTAINER_HOST CONTAINER_CONNECTION",

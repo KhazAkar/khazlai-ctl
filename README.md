@@ -196,8 +196,9 @@ Optional CPU utilities use the [ADR
 017](lode/decisions/017-localai-utility-adapter.md) contract; a
 bounded rehearsal passed five utility APIs and scoped
 change/rollback. The ephemeral cache ([ADR
-018](lode/decisions/018-response-cache.md)) adds `cache-status`:
-observed Valkey settings, declared gateway policy; no hit proof.
+018](lode/decisions/018-response-cache.md)) passed a bounded
+direct-mode rehearsal. `cache-status` observes Valkey settings and
+reports declared gateway policy; it cannot prove cache hits.
 
 ## Read results correctly
 | Status | Meaning |
@@ -245,5 +246,4 @@ Read order:
   LocalAI adapter (ADR 017); `cache_*.py`: Valkey adapter (ADR 018).
 - `stage.py`/`stage_snapshot.py`/`build_sandbox.py`/`startup.py`:
   orchestration, snapshots, bounds, smoke; tests use fixtures.
-
-Start with a failing test; see AGENTS.md gates.
+  Start with a failing test; see AGENTS.md gates.

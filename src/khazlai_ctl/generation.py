@@ -37,9 +37,9 @@ RENDERER_VERSIONS = {
     "generation": 1,
     "llama_cpp": 1,
     "stable_diffusion_cpp": 1,
-    "bifrost": 4,
+    "bifrost": 5,
     "localai": 3,
-    "valkey": 1,
+    "valkey": 2,
 }
 LEGACY_RENDERER_VERSIONS = {
     "generation": 1,
@@ -51,9 +51,9 @@ _SUPPORTED_RENDERER_VERSIONS = {
     "generation": {1},
     "llama_cpp": {1},
     "stable_diffusion_cpp": {1},
-    "bifrost": {2, 3, 4},
+    "bifrost": {2, 3, 4, 5},
     "localai": {1, 2, 3},
-    "valkey": {1},
+    "valkey": {1, 2},
 }
 
 
@@ -259,6 +259,7 @@ def _service_bundle(
             record["listen"],
             record["settings"],
             config_path,
+            legacy_tmpfs_ownership=renderer_version < 2,
         )
     else:
         argv = []
@@ -432,7 +433,10 @@ def generate_stack(setup: dict, store_root: str, *, renderer_versions=None) -> d
     if selected["bifrost"] >= 4:
         contract = cache_config.cache_contract(resolved_setup, store_root, selected)
         cache_fields = cache_config.bifrost_cache_fields(
-            contract, resolved_setup["services"], normalized["models_by_id"]
+            contract,
+            resolved_setup["services"],
+            normalized["models_by_id"],
+            legacy_disabled_store=selected["bifrost"] < 5,
         )
     devices_by_id = normalized["devices_by_id"]
     service_entries = []
