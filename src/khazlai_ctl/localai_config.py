@@ -2,8 +2,9 @@
 
 The mapping is deliberately small and mechanical. Model paths and
 usecases follow the pinned LocalAI source (v4.7.1, commit
-b224c96db6f4b87306a33a808650bfce63b12588): FasterWhisper reads the raw
-model name while GGUF/Piper use relative weight paths.
+b224c96db6f4b87306a33a808650bfce63b12588): FasterWhisper consumes a
+relative directory from the prepared launcher's /models cwd;
+GGUF/Piper use relative weight paths.
 """
 
 import json
@@ -54,19 +55,22 @@ def asset_mounts(models):
     return sorted(mounts)
 
 
-def model_document(record, models):
+def model_document(record, models, *, legacy_absolute_stt=False):
     """Return the YAML-compatible JSON model list for one service."""
     items = []
     for model in sorted(models, key=lambda m: m["id"]):
         kind = model["kind"]
         knobs = record["settings"]["models"][model["id"]]
         relative = model["id"] + "/" + ASSET_NAMES[kind]["weights"]
+        model_path = relative
+        if kind == "stt":
+            # faster-whisper resolves request.Model relative to the launcher
+            # cwd (/models); loader rejects absolute paths upstream.
+            model_path = ("/models/" if legacy_absolute_stt else "") + model["id"]
         item = {
             "name": model["api_name"],
             "backend": BACKEND_NAMES[MODEL_BACKENDS[kind]],
-            "parameters": {
-                "model": "/models/" + model["id"] if kind == "stt" else relative
-            },
+            "parameters": {"model": model_path},
             "threads": record["settings"]["threads"],
             "gpu_layers": 0,
             "f16": False,

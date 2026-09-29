@@ -187,13 +187,14 @@ uv run --locked khazlai recover --name example --json
 Every mutation previews first; add `--execute` after review for
 explicit resource consent. State lives under
 `$XDG_RUNTIME_DIR/khazlai/<stack>`; nothing enables boot. Apply
-adopts pinned inputs, registers links, then starts only changed
-or inactive owned units. Interrupted work keeps `pending.json`
-until `recover --execute` is run deliberately. Retain externally
-pinned binaries and weights yourself; ctl does not snapshot or
-prune them. Topology changes need a new stack name. Optional CPU
-utilities use the [ADR 017](lode/decisions/017-localai-utility-adapter.md)
-prepared-image/settings contract; live utility qualification is pending.
+registers links and starts only changed or inactive owned units.
+Interrupted work holds `pending.json` until `recover --execute` runs
+deliberately. Retain your pinned binaries and weights; ctl does not
+snapshot or prune them. Topology changes need a new stack name.
+Optional CPU utilities use the [ADR
+017](lode/decisions/017-localai-utility-adapter.md) contract; a
+bounded rehearsal passed five utility APIs and scoped
+change/rollback.
 
 ## Read results correctly
 | Status | Meaning |
@@ -210,13 +211,13 @@ prepared-image/settings contract; live utility qualification is pending.
 | `startup_passed` | Both `--version` commands exited 0 in the sandbox; not runtime qualification |
 
 Prefer `--json` for automation: exit 0 can mean a preview, not a
-verified result. Exit codes: 0 for success statuses, 2 invalid
-input, 1 failed/blocked, 130 interruption.
-`runtime_verified`/`promotes` stay false.
+verified result. Exit codes: 0 for success, 2 invalid input,
+1 failed/blocked, 130 interruption. `runtime_verified`/`promotes`
+stay false.
 
-Troubleshooting: dirty/unpinned checkouts are refused; an
-existing stage leaf means pick a fresh name; missing `bwrap` or
-untrusted pins block.
+Troubleshooting: dirty/unpinned checkouts are refused; an existing
+stage leaf means pick a fresh name; missing `bwrap` or untrusted
+pins block.
 
 ## For contributors
 
@@ -238,12 +239,11 @@ in `src/khazlai_ctl/`. Read order:
   bounded host calls, session state, input/host gates and session
   orchestration (ADR 014); generation records retain renderer
   versions (ADR 016); `plan.py`/`verify.py`: build argv + proof.
-- `artifact_manifest.py`, `elf_reader.py`, `artifacts.py`: pins
-  and static ELF analysis; `localai_schema.py`/`localai_config.py`:
-  typed LocalAI adapter (ADR 017).
+- `artifact_manifest.py`, `elf_reader.py`, `artifacts.py`: pins and
+  static ELF analysis; `localai_schema.py`/`localai_config.py`: typed
+  LocalAI adapter (ADR 017).
 - `stage.py`/`stage_snapshot.py`/`build_sandbox.py`/`startup.py`:
   orchestration, snapshots, isolation/bounds, smoke.
 - `tests/test_*.py`: fixtures/mocks only; no live-fleet tests.
 
-Start with a failing test, then a small helper and the gates
-(`AGENTS.md`/`lode/lode-map.md`: ruff, ty, unittest, `git diff --check`).
+Start with a failing test, then a small helper; see AGENTS.md gates.

@@ -94,19 +94,44 @@ def _read_expected(dir_fd, name, content, mode):
     return fp
 
 
+def group_children(expected):
+    files = {}
+    directories = {}
+    for path, value in expected.items():
+        parts = path.split("/")
+        if any(part in ("", ".", "..") for part in parts):
+            raise archive.ArchiveError("invalid relative store path")
+        name, separator, rest = path.partition("/")
+        if separator:
+            directories.setdefault(name, {})[rest] = value
+        else:
+            files[name] = value
+    if files.keys() & directories.keys():
+        raise archive.ArchiveError("store file/directory collision")
+    return files, directories
+
+
 def check_group(root_fd, parts, expected, proofs):
+    files, directories = group_children(expected)
     with checked_directory(root_fd, parts) as leaf:
         if leaf is None:
             return False
         before = archive.fingerprint(os.fstat(leaf))
-        archive.check_names(leaf, set(expected), "store group")
+        names = set(files) | set(directories)
+        archive.check_names(leaf, names, "store group")
         file_fps = {}
-        for name in sorted(expected):
-            content, mode = expected[name]
+        for name in sorted(files):
+            content, mode = files[name]
             file_fps[name] = _read_expected(leaf, name, content, mode)
+        for name in sorted(directories):
+            if not check_group(root_fd, (*parts, name), directories[name], proofs):
+                raise archive.ArchiveError("nested store directory missing")
+            file_fps[name] = archive.fingerprint(
+                os.stat(name, dir_fd=leaf, follow_symlinks=False)
+            )
         for name, fp in file_fps.items():
             archive.restat(leaf, name, fp)
-        archive.check_names(leaf, set(expected), "store group")
+        archive.check_names(leaf, names, "store group")
         if archive.fingerprint(os.fstat(leaf)) != before:
             raise archive.ArchiveError("store directory changed")
     proofs.append((tuple(parts), before, file_fps))

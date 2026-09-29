@@ -1,4 +1,5 @@
 import fcntl
+import hashlib
 import json
 import os
 import shutil
@@ -1106,6 +1107,180 @@ class StoreFinalizationTests(unittest.TestCase):
             self.assertEqual(report["created_revisions"], [])
             self.assertEqual(list(elsewhere.iterdir()), [])
             self.assertEqual(list((moved / "store" / "services").iterdir()), [])
+
+
+class NestedPublishTests(unittest.TestCase):
+    """LocalAI utility services publish nested relative paths."""
+
+    def _utility_staged(self, tmp):
+        from test_localai import utility_profile
+
+        store = str(Path(tmp) / "store")
+        stage = str(Path(tmp) / "stage")
+        setup = utility_profile()
+        generation_stage.stage_generation(setup, store, stage, execute=True)
+        return setup, store, stage
+
+    def _revision_dir(self, store, name):
+        root = Path(store) / "services" / name / "utility"
+        return next(root.iterdir())
+
+    def test_nested_files_materialize_at_exact_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            setup, store, stage = self._utility_staged(tmp)
+            report = publish_ok(setup, store, stage)
+            self.assertEqual(len(report["created_revisions"]), 4)
+            for entry in report["files"]:
+                stored = Path(entry["stored_path"])
+                self.assertTrue(stored.is_file(), stored)
+                digest = hashlib.sha256(stored.read_bytes()).hexdigest()
+                self.assertEqual(digest, entry["sha256"], entry["path"])
+                self.assertEqual(
+                    oct(stored.stat().st_mode & 0o777),
+                    oct(int(entry["mode"], 8)),
+                )
+            revision = self._revision_dir(store, "example")
+            self.assertTrue((revision / "models" / "models.yaml").is_file())
+            for model in ("utility-chat", "utility-embed", "utility-rerank"):
+                self.assertTrue(
+                    (revision / "models" / model / "weights.gguf").is_file(),
+                    model,
+                )
+            self.assertFalse((revision / "weights.gguf").exists())
+
+    def test_nested_verify_store_and_republish_idempotent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            setup, store, stage = self._utility_staged(tmp)
+            publish_ok(setup, store, stage)
+            report = generation_store.verify_store(setup, store)
+            self.assertEqual(report["status"], "store_verified")
+            before = {str(p): p.stat().st_mtime_ns for p in Path(store).rglob("*")}
+            publish_ok(setup, store, stage)
+            after = {str(p): p.stat().st_mtime_ns for p in Path(store).rglob("*")}
+            self.assertEqual(before, after)
+
+    def test_legacy_flattened_layout_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            setup, store, stage = self._utility_staged(tmp)
+            publish_ok(setup, store, stage)
+            revision = self._revision_dir(store, "example")
+            # simulate the old flat publication shape
+            models_dir = revision / "models"
+            for leaf in sorted(models_dir.rglob("*")):
+                if leaf.is_file():
+                    target = revision / leaf.name
+                    target.write_bytes(leaf.read_bytes())
+            shutil.rmtree(models_dir)
+            self.assertTrue((revision / "models.yaml").is_file())
+            self.assertTrue((revision / "weights.gguf").is_file())
+            self.assertFalse(models_dir.exists())
+            report = generation_store.verify_store(setup, store)
+            self.assertEqual(report["status"], "failed")
+            after = {str(p): p.stat().st_mtime_ns for p in Path(store).rglob("*")}
+            republish = publish(setup, store, stage, execute=True)
+            self.assertNotEqual(republish["status"], "published_configuration")
+            self.assertFalse(models_dir.exists())
+            self.assertEqual(
+                after,
+                {str(p): p.stat().st_mtime_ns for p in Path(store).rglob("*")},
+            )
+
+    def test_nested_drift_matrix_fails(self):
+        def tamper(revision, case):
+            nested = revision / "models" / "utility-chat" / "weights.gguf"
+            if case == "extra file":
+                (revision / "models" / "extra.yaml").write_text("x\n")
+            elif case == "extra empty dir":
+                (revision / "models" / "utility-chat" / "subdir").mkdir()
+            elif case == "missing file":
+                nested.unlink()
+            elif case == "changed content":
+                nested.write_bytes(b"different")
+            elif case == "symlink subdir":
+                target = revision / "models" / "utility-chat"
+                target.rename(revision.parent / "saved")
+                target.symlink_to(revision.parent / "saved")
+            elif case == "wrong dir mode":
+                os.chmod(revision / "models", 0o755)
+            elif case == "nested hardlink":
+                other = revision / "models" / "utility-stt" / "config.json"
+                nested.unlink()
+                os.link(other, nested)
+
+        cases = (
+            "extra file",
+            "extra empty dir",
+            "missing file",
+            "changed content",
+            "symlink subdir",
+            "wrong dir mode",
+            "nested hardlink",
+        )
+        for case in cases:
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
+                setup, store, stage = self._utility_staged(tmp)
+                publish_ok(setup, store, stage)
+                revision = self._revision_dir(store, "example")
+                tamper(revision, case)
+                report = generation_store.verify_store(setup, store)
+                self.assertEqual(
+                    report["status"], "failed", (case, report.get("errors"))
+                )
+                republish = publish(setup, store, stage, execute=True)
+                self.assertNotEqual(
+                    republish["status"], "published_configuration", case
+                )
+                self.assertFalse(republish["writes_files"], case)
+
+    def test_nested_race_detected_by_proof_recheck(self):
+        from khazlai_ctl import generation_archive as archive_mod
+
+        with tempfile.TemporaryDirectory() as tmp:
+            setup, store, stage = self._utility_staged(tmp)
+            publish_ok(setup, store, stage)
+            revision = self._revision_dir(store, "example")
+            nested = revision / "models" / "utility-chat" / "weights.gguf"
+            real = archive_mod.read_regular
+            fired = []
+
+            def race(dir_fd, name, **kwargs):
+                result = real(dir_fd, name, **kwargs)
+                if not fired and name == "manifest.json":
+                    nested.write_bytes(b"racing writer")
+                    fired.append(True)
+                return result
+
+            with mock.patch.object(archive_mod, "read_regular", race):
+                report = generation_store.verify_store(setup, store)
+            self.assertEqual(report["status"], "failed", report.get("errors"))
+            self.assertTrue(fired)
+
+    def test_nested_interrupted_publish_no_false_verify(self):
+        import khazlai_ctl.generation_store as gs
+
+        with tempfile.TemporaryDirectory() as tmp:
+            setup, store, stage = self._utility_staged(tmp)
+            real_write = gs.archive.write_blob
+            fired = []
+
+            def interrupt_nested(dir_fd, name, content, **kwargs):
+                if not fired and name == "preprocessor_config.json":
+                    fired.append(True)
+                    raise OSError("simulated nested write failure")
+                return real_write(dir_fd, name, content, **kwargs)
+
+            with mock.patch.object(
+                gs.archive, "write_blob", side_effect=interrupt_nested
+            ):
+                report = publish(setup, store, stage, execute=True)
+            self.assertIn(report["status"], {"failed", "interrupted"}, report)
+            self.assertTrue(fired)
+            self.assertFalse(report["store_verified"])
+            txn = report.get("transaction_dir")
+            self.assertIsNotNone(txn)
+            self.assertTrue(Path(txn).exists(), txn)
+            verify = generation_store.verify_store(setup, store)
+            self.assertEqual(verify["status"], "failed")
 
 
 if __name__ == "__main__":

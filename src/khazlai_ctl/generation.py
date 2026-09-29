@@ -36,7 +36,7 @@ RENDERER_VERSIONS = {
     "llama_cpp": 1,
     "stable_diffusion_cpp": 1,
     "bifrost": 3,
-    "localai": 2,
+    "localai": 3,
 }
 LEGACY_RENDERER_VERSIONS = {
     "generation": 1,
@@ -49,7 +49,7 @@ _SUPPORTED_RENDERER_VERSIONS = {
     "llama_cpp": {1},
     "stable_diffusion_cpp": {1},
     "bifrost": {2, 3},
-    "localai": {1, 2},
+    "localai": {1, 2, 3},
 }
 
 
@@ -216,7 +216,14 @@ def _service_bundle(
         models_dir = root + "/models"
         mounts = localai_asset_mounts(models)
         config_path = models_dir + "/models.yaml"
-        files.append((config_path, localai_model_document(record, models)))
+        files.append(
+            (
+                config_path,
+                localai_model_document(
+                    record, models, legacy_absolute_stt=renderer_version < 3
+                ),
+            )
+        )
         # empty placeholder per mounted asset destination so every mount
         # leaf exists below the read-only /models bind
         for _, destination in mounts:

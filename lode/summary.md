@@ -107,12 +107,11 @@ stack on Linux hosts. Migration and generalization are incomplete.
 
 The build profile covers llama.cpp HIP only. The default trio has
 configuration generation, readiness checks and session lifecycle;
-LocalAI utilities have fixtures, offline startup/mount checks and
-real-input preflight (ADR 017). ROCm provisioning, cache/admission
-and live utility qualification remain incomplete. Additional
-migration candidates require inventory from the original source
-(<https://gitlab.com/r3xxar/fw16-ai-inference>, locally
-`local-llm-setup`).
+LocalAI utilities passed a bounded five-API rehearsal with scoped
+switch/rollback (ADR 017); speech Content-Type compatibility and
+wider qualification remain. ROCm provisioning and cache/admission
+remain incomplete. Further candidates need inventory from the source
+(<https://gitlab.com/r3xxar/fw16-ai-inference>, aka `local-llm-setup`).
 
 ## Migration readiness (delivery goal)
 
@@ -161,8 +160,9 @@ Remaining acceptance blockers:
   secrets/weights handling, cutover prerequisites, observable
   failures and an intact old deployment until cutover is approved.
 
-Next: approved utility endpoint rehearsal, then cache/admission
-per `migration-plan.md`; no resident manager.
+Next: cache/admission coverage per `migration-plan.md` (step 3
+onward); the speech header follow-up precedes cutover; no resident
+manager.
 
 ## Migration inventory
 

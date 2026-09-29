@@ -168,9 +168,13 @@ def _bootstrap(parent_fd, parent_path, leaf, rename, report):
 
 
 def _write_group(dir_fd, expected):
-    for name in sorted(expected):
-        content, mode = expected[name]
+    files, directories = integrity.group_children(expected)
+    for name in sorted(files):
+        content, mode = files[name]
         archive.write_blob(dir_fd, name, content, mode=mode)
+    for name in sorted(directories):
+        with integrity.checked_directory(dir_fd, (name,), create=True) as child:
+            _write_group(child, directories[name])
     os.fsync(dir_fd)
 
 

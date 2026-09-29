@@ -1,15 +1,15 @@
 # 013 - Configuration store publication
 
 Status: accepted; implemented and covered by fixture tests.
-Activation, unit registration, current-pointer switching and
-rollback remain unimplemented.
+Activation, registration and rollback are covered by ADR 014.
 
 ## Context
 
 ADR 012 stages a verified, inert archive. The next step publishes
 that verified configuration into an owned, layout-versioned store
-so a later lifecycle step can promote it - without making anything
-discoverable as a unit or touching payloads.
+without making anything discoverable as a unit or touching payloads.
+Activation, registration and rollback are covered separately by
+ADR 014.
 
 ## Decision
 
@@ -40,6 +40,17 @@ khazlai verify-store --setup PATH --store-root ABS [--json]
   services/<stack>/<id>/<rev>/   config + .template definitions
   stacks/<stack>/<generation_id>/ .target.template + manifest.json
 ```
+
+Generated relative paths may be nested (LocalAI publishes
+`models/models.yaml` plus per-model asset placeholders). Groups
+are split by `store_integrity.group_children`: files write and
+verify flat under the group leaf, directories recurse through
+`checked_directory` (descriptor-relative, cross-device rejected).
+Each intermediate directory carries its own fingerprint into the
+proof set, so `recheck_proofs` still catches drift against an
+already-inspected group. A store published by the flat defect -
+nested leaves materialized at basename level - fails verification;
+it is refused, never repaired, and requires a fresh store.
 
 Runtime config bytes (`models.ini`, `config.json`) are stored at
 their generated absolute logical path. Every *definition* file -
@@ -120,8 +131,7 @@ runtime qualification or permission to activate.
 ## Alternatives considered
 
 - Copying unit files into place directly: rejected; that is
-  activation, which requires lifecycle semantics we do not yet
-  implement.
+  activation, covered by the lifecycle session (ADR 014).
 - Adopting an existing directory as a store root: rejected;
   unmanaged roots are refused, not migrated.
 - Ordinary `rename`/`os.replace`: rejected; clobbering an empty
@@ -130,7 +140,7 @@ runtime qualification or permission to activate.
 Implemented in `src/khazlai_ctl/store_layout.py`,
 `store_io.py`, `store_integrity.py`, `generation_store.py`
 (`publish_generation`, `verify_store`); CLI dispatch in `cli.py`.
-Verification always regenerates expected bytes from the caller's
-setup through the current renderer - there is no historical
-renderer, and payloads/native binaries are never opened (only
+Standalone publication/verification uses current renderer defaults.
+Lifecycle verification passes retained renderer versions (ADR 016).
+Payloads/native binaries are never opened here (only
 optionally verified via `verify-generation --verify-native`).

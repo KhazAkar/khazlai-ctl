@@ -1,8 +1,12 @@
 # 017 - CPU LocalAI utility adapter
 
-Status: implemented with fixture and offline-parser coverage.
-Prepared image, actual model assets and an approved endpoint
-rehearsal remain pending; this is not parity or readiness.
+Status: a bounded approved rehearsal passed all five utility APIs
+(embedding, rerank, speech, transcription, chat), a utility-only
+context switch and rollback on a prepared four-service stack.
+Remaining before migration/cutover: the gateway speech response
+carries a valid WAV body under an `audio/mpeg` Content-Type -
+client compatibility unresolved - plus model fit, performance and
+concurrency qualification.
 
 ## Context
 
@@ -47,17 +51,17 @@ separate packages; nothing assumes the base image ships them.
   and `--external-grpc-backends` sorted by role. The kong flag name
   for the assistant flag was not verified offline, so the environment
   variable form is used instead.
-- Renderer: `localai` version 2 is current; version 1 is retained
-  byte-exact with the known-incorrect `--disable-webui` flag (an
-  offline help probe on the prepared candidate image reported
-  `unknown flag --disable-webui, did you mean "--disable-web-ui"?`).
-  v2 also sets `User=%U`/`Group=%G`, running the service as the
-  operator under keep-id so private config and asset mounts are
-  readable regardless of the image's build-time `USER` (the prepared
-  image intentionally bakes `USER 0`). New candidates use v2;
-  existing v1 stages must be regenerated before activation. Legacy
-  maps stay frozen (ADR 016).
-  Lifecycle treats both supported container components (bifrost,
+- Renderer: `localai` version 3 is current. Versions 1 and 2 remain
+  byte-exact for retained generations (ADR 016). Version 1 has the
+  known-invalid `--disable-webui` flag; version 2 fixes
+  `--disable-web-ui` and explicitly sets `User=%U`/`Group=%G` under
+  keep-id. Both retain the absolute STT path rejected by pinned
+  LocalAI `ModelConfig.Validate`. Version 3 uses a relative STT
+  directory; prepared faster-whisper launchers must change cwd to
+  `/models` because that backend consumes `request.Model` rather than
+  joined `ModelFile`. New candidates use v3; historical generations
+  are never rewritten.
+- Lifecycle treats both supported container components (bifrost,
   localai; valkey stays unsupported) uniformly: each
   gets its own `zz-khazlai.conf` safety override, ownership check,
   Quadlet dry-run membership and container-ID-only cleanup.
@@ -69,9 +73,10 @@ separate packages; nothing assumes the base image ships them.
 Utility services are declaratively generated and lifecycle-managed
 like the gateway. Model/file pins do not establish model fit; CPU
 utility is not admission; the tmpfs is stateless across restarts.
-Image preparation, offline startup/mount checks and real-input
-preflight passed in the FW16 integration (FW ADR 032). Approved
-live endpoint qualification remains the next gate.
+Image preparation, offline startup/mount checks, real-input preflight
+and the bounded five-API/utility-switch/rollback rehearsal passed in
+the FW16 integration (FW ADR 032). Speech Content-Type compatibility
+and broader co-residency qualification remain open.
 
 Implementation: `src/khazlai_ctl/localai_schema.py`,
 `localai_config.py`, `unit_text.py` (`localai_container`), wired in

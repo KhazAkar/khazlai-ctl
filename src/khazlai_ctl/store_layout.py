@@ -110,7 +110,7 @@ def revision_files(bundle):
         rel = relative(bundle, entry["stored_path"])
         parts = rel.split("/")
         owner = parts[2] if parts[0] == "services" else None
-        name = parts[-1]
+        name = "/".join(parts[4:])
         if owner is None:
             continue
         grouped.setdefault(owner, []).append(

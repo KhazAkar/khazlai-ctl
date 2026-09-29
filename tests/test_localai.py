@@ -276,7 +276,7 @@ class LocalaiGenerationTests(unittest.TestCase):
         self.unit = content_of(self.report, self.utility["definition"])
 
     def test_renderer_version_and_revision(self):
-        self.assertEqual(self.report["renderer_versions"]["localai"], 2)
+        self.assertEqual(self.report["renderer_versions"]["localai"], 3)
         generation.generate_stack(utility_profile(), "/srv/store")
         recipe_entry = self.utility["revision"]
         self.assertTrue(len(recipe_entry) == 64)
@@ -321,7 +321,7 @@ class LocalaiGenerationTests(unittest.TestCase):
         self.assertEqual(rerank["known_usecases"], ["rerank"])
         stt = by_name["utility-stt-api"]
         self.assertEqual(stt["backend"], "faster-whisper")
-        self.assertEqual(stt["parameters"]["model"], "/models/utility-stt")
+        self.assertEqual(stt["parameters"]["model"], "utility-stt")
         self.assertEqual(stt["known_usecases"], ["transcript"])
         tts = by_name["utility-tts-api"]
         self.assertEqual(tts["backend"], "piper")
@@ -506,6 +506,76 @@ class LocalaiRendererVersionTests(unittest.TestCase):
             '"--disable-webui"',
             content_of(v2, service_of(v2, "utility")["definition"]),
         )
+
+    def test_v2_keeps_absolute_stt_and_frozen_bytes(self):
+        legacy_map = {
+            "generation": 1,
+            "bifrost": 3,
+            "llama_cpp": 1,
+            "stable_diffusion_cpp": 1,
+            "localai": 2,
+        }
+        v2 = generation.generate_stack(
+            utility_profile(), "/srv/store", renderer_versions=legacy_map
+        )
+        utility = service_of(v2, "utility")
+        unit = content_of(v2, utility["definition"])
+        config = content_of(v2, utility["config"])
+        self.assertIn("User=%U", unit)
+        self.assertIn('"--disable-web-ui"', unit)
+        self.assertIn('"/models/utility-stt"', config)
+        self.assertEqual(
+            utility["revision"],
+            "d460a585f442f97b9b5eab27ed08f989617614343d13a87685a4ab59986e28fb",
+        )
+        self.assertEqual(
+            hashlib.sha256(unit.encode()).hexdigest(),
+            "3cdf9df09ddaeb3929b68f615de923dc2905b8188a830efec1c6281885511617",
+        )
+        self.assertEqual(
+            hashlib.sha256(config.encode()).hexdigest(),
+            "9b1214617b36dc1a0b619d39b3af09ab71235f0c6bf845a0ae0458a0176a2da1",
+        )
+
+    def test_v3_relative_stt_only_utility_changes(self):
+        v2 = generation.generate_stack(
+            utility_profile(),
+            "/srv/store",
+            renderer_versions={
+                "generation": 1,
+                "bifrost": 3,
+                "llama_cpp": 1,
+                "stable_diffusion_cpp": 1,
+                "localai": 2,
+            },
+        )
+        v3 = generation.generate_stack(utility_profile(), "/srv/store")
+        self.assertEqual(v3["renderer_versions"]["localai"], 3)
+        self.assertNotEqual(
+            service_of(v2, "utility")["revision"],
+            service_of(v3, "utility")["revision"],
+        )
+        for sid in ("worker", "image-service", "gateway"):
+            self.assertEqual(
+                service_of(v2, sid)["revision"],
+                service_of(v3, sid)["revision"],
+            )
+        cfg2 = json.loads(content_of(v2, service_of(v2, "utility")["config"]))
+        cfg3 = json.loads(content_of(v3, service_of(v3, "utility")["config"]))
+        for item in cfg3:
+            model = item["parameters"]["model"]
+            self.assertFalse(model.startswith("/"), model)
+            self.assertNotIn("..", model.split("/"), model)
+        by_name2 = {item["name"]: item for item in cfg2}
+        by_name3 = {item["name"]: item for item in cfg3}
+        for name, item3 in by_name3.items():
+            if item3["backend"] == "faster-whisper":
+                self.assertEqual(
+                    by_name2[name]["parameters"]["model"], "/models/utility-stt"
+                )
+                self.assertEqual(item3["parameters"]["model"], "utility-stt")
+            else:
+                self.assertEqual(by_name2[name], item3, name)
 
 
 class ImageDigestLocalIdTests(unittest.TestCase):
@@ -1078,7 +1148,7 @@ class LocalaiLifecycleTests(unittest.TestCase):
                 self.root / "generations" / applied["generation_id"] / "record.json"
             ).read_text()
         )
-        self.assertEqual(record["renderer_versions"]["localai"], 2)
+        self.assertEqual(record["renderer_versions"]["localai"], 3)
         for name, pid in natives.items():
             self.assertEqual(self.manager.units[name]["MainPID"], pid)
 
@@ -1086,6 +1156,55 @@ class LocalaiLifecycleTests(unittest.TestCase):
         back = lifecycle.rollback_stack("example", execute=True)
         self.assertEqual(back["status"], "rolled_back", back)
         self.assertEqual(back["generation_id"], v1_gen)
+        self.assertEqual(lifecycle.stack_status("example")["status"], "observed")
+        self.assertEqual(
+            lifecycle.stop_stack("example", execute=True)["status"], "stopped"
+        )
+        self.assertEqual(self.manager.containers, {})
+
+    def test_rollback_restores_v2_absolute_stt(self):
+        v2_stage = str(self.runtime.parent / "v2-renderer-stage")
+        with mock.patch.dict(generation.RENDERER_VERSIONS, {"localai": 2}):
+            generation_stage.stage_generation(
+                self.setup, self.store, v2_stage, execute=True
+            )
+            generation_store.publish_generation(
+                self.setup, self.store, v2_stage, execute=True
+            )
+            applied = lifecycle.apply_stack(self.setup, self.store, execute=True)
+        self.assertEqual(applied["status"], "applied", applied)
+        v2_gen = applied["generation_id"]
+        record = json.loads(
+            (self.root / "generations" / v2_gen / "record.json").read_text()
+        )
+        self.assertEqual(record["renderer_versions"]["localai"], 2)
+        natives = {
+            n: self.manager.units[n]["MainPID"]
+            for n in (
+                "khazlai-example.worker.service",
+                "khazlai-example.image-service.service",
+                "khazlai-example.gateway.service",
+            )
+        }
+        stage = str(self.runtime.parent / "v3-stage")
+        generation_stage.stage_generation(self.setup, self.store, stage, execute=True)
+        generation_store.publish_generation(self.setup, self.store, stage, execute=True)
+        preview = lifecycle.apply_stack(self.setup, self.store, execute=False)
+        self.assertEqual(preview["changed_services"], ["utility"], preview)
+        applied = lifecycle.apply_stack(self.setup, self.store, execute=True)
+        self.assertEqual(applied["status"], "applied", applied)
+        record = json.loads(
+            (
+                self.root / "generations" / applied["generation_id"] / "record.json"
+            ).read_text()
+        )
+        self.assertEqual(record["renderer_versions"]["localai"], 3)
+        for name, pid in natives.items():
+            self.assertEqual(self.manager.units[name]["MainPID"], pid)
+        back = lifecycle.rollback_stack("example", execute=True)
+        self.assertEqual(back["status"], "rolled_back", back)
+        self.assertEqual(back["generation_id"], v2_gen)
+        # rolled-back record regenerates v2 bytes incl. absolute STT model
         self.assertEqual(lifecycle.stack_status("example")["status"], "observed")
         self.assertEqual(
             lifecycle.stop_stack("example", execute=True)["status"], "stopped"

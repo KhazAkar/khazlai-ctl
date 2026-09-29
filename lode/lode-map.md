@@ -68,7 +68,7 @@
   ctl upgrades; bifrost v2/v3 exercise the mechanism
 - `decisions/017-localai-utility-adapter.md` -- typed CPU LocalAI
   utility adapter: fixed settings/model package, clean-env Quadlet,
-  local image-ID adoption; fixture-scoped pending live gates
+  local image-ID adoption; bounded five-API rehearsal passed
 - `migration-plan.md` -- dependency-ordered migration readiness plan
   (renderer retention through full-fleet rehearsal)
 
