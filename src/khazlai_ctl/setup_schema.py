@@ -34,8 +34,6 @@ SD_SETTINGS_KEYS = {
     "vae_tiling",
     "library_path",
 }
-EMPTY_SETTINGS_COMPONENTS = {"valkey"}
-
 MODEL_SETTING_KEYS = {"context_size", "gpu_layers", "parallel", "threads"}
 
 _MAX_INT = 2147483647
@@ -113,14 +111,13 @@ def _settings(service_id, component, settings, assigned, device, models_by_id):
     if component == "stable_diffusion_cpp":
         return _sd_settings(service_id, settings)
     if component == "bifrost":
-        if settings == {}:
-            return {}
-        _exact_keys(settings, {"file_only_startup"}, f"service {service_id} settings")
-        _strict_bool(settings["file_only_startup"], "file_only_startup")
-        return deepcopy(settings)
-    if component in EMPTY_SETTINGS_COMPONENTS:
-        _exact_keys(settings, set(), f"service {service_id} settings")
-        return {}
+        from .cache_schema import bifrost_settings
+
+        return bifrost_settings(service_id, settings)
+    if component == "valkey":
+        from .cache_schema import valkey_settings
+
+        return valkey_settings(service_id, settings)
     raise TypeError(f"service {service_id} settings must be an object")
 
 
@@ -180,6 +177,11 @@ def validate_setup(setup: dict) -> dict:
         )
         if record["component"] in NATIVE_COMPONENTS:
             record["payload"]["artifact_manifest_sha256"] = manifest_pins[record["id"]]
+    from .cache_schema import validate_cache_links
+
+    validate_cache_links(
+        validated["services"], validated["models_by_id"], validated["routes"]
+    )
     return {
         "name": validated["name"],
         "mode": validated["mode"],

@@ -17,10 +17,14 @@ approved rehearsal completed (FW ADR 031); full parity is not met.
    returned a valid WAV with audio/mpeg Content-Type; resolve client
    compatibility before cutover. The old 131072-token preset and
    loaded co-resident model fit remain unqualified.
-3. Valkey/semantic cache: typed ephemeral/persistent policy, bounded
-   caller budgets, a pinned module-enabled image, API compatibility
-   and cache identity/invalidation, effective-config inspection; the
-   cache-off bench route is explicit, not assumed.
+3. In progress - Valkey/response cache: typed ephemeral policy,
+   bounded budgets, pinned module-enabled image, explicit cache
+   identity/invalidation and read-only effective-config inspection
+   are fixture-covered (ADR 018). Only ephemeral storage is
+   supported; no persistence/adoption. Read-only cached-image
+   inspection and inert a/b/off stage/publish/preflight passed on a
+   private review root; an approved live rehearsal remains pending.
+   The cache-off bench route is explicit, not assumed.
 4. Admission and model control: shared resource coordination covering
    explicit and autoload, a reservation held through load, unknown
    budgets rejected, no footprints inferred from file bytes,

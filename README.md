@@ -53,8 +53,8 @@ Both JSON and TOML are accepted. Keep real profiles, secrets and
 model weights outside this repository; sample paths and `<sha256>`
 placeholders in the ADRs are not runnable until replaced. Expected
 pins are trusted inputs; observed build hashes never become pins;
-`reference_build` pins are not portable. No approval workflow
-exists yet.
+`reference_build` pins are not portable. No approval workflow exists
+yet.
 
 ## Current low-level workflow
 
@@ -178,6 +178,7 @@ uv run --locked khazlai apply --setup /path/to/setup.toml \
 uv run --locked khazlai apply --setup /path/to/setup.toml \
   --store-root /path/to/store --execute --json
 uv run --locked khazlai status --name example --json
+uv run --locked khazlai cache-status --name example --json
 uv run --locked khazlai logs --name example --service worker --json
 uv run --locked khazlai stop --name example --json
 uv run --locked khazlai rollback --name example --json
@@ -194,7 +195,9 @@ snapshot or prune them. Topology changes need a new stack name.
 Optional CPU utilities use the [ADR
 017](lode/decisions/017-localai-utility-adapter.md) contract; a
 bounded rehearsal passed five utility APIs and scoped
-change/rollback.
+change/rollback. The ephemeral cache ([ADR
+018](lode/decisions/018-response-cache.md)) adds `cache-status`:
+observed Valkey settings, declared gateway policy; no hit proof.
 
 ## Read results correctly
 | Status | Meaning |
@@ -215,15 +218,14 @@ verified result. Exit codes: 0 for success, 2 invalid input,
 1 failed/blocked, 130 interruption. `runtime_verified`/`promotes`
 stay false.
 
-Troubleshooting: dirty/unpinned checkouts are refused; an existing
-stage leaf means pick a fresh name; missing `bwrap` or untrusted
-pins block.
+Troubleshooting: dirty/unpinned checkouts refused; an existing stage
+leaf means pick a fresh name; missing `bwrap` or pins block.
 
 ## For contributors
 
 Mental model: `CLI -> input validation -> pure plan OR explicit
-gated I/O -> report`; modules load on demand per command and live
-in `src/khazlai_ctl/`. Read order:
+gated I/O -> report`; modules load per command in `src/khazlai_ctl/`.
+Read order:
 
 - `doctor.py` + `tests/test_doctor.py`: smallest read-only command.
 - `cli.py`: loaders, argument dispatch, output, exit codes.
@@ -231,19 +233,17 @@ in `src/khazlai_ctl/`. Read order:
   `setup_schema.py`, `generation.py`, `generation_checks.py`,
   `backend_config.py`, `unit_text.py`: pure validation/planning/
   preview rendering, no I/O.
-- `generation_archive.py`/`generation_stage.py`/`generation_native.py`,
-  `store_layout.py`/`store_io.py`/`store_integrity.py`/
-  `generation_store.py`: inert archive IO, native pin checks
-  (ADR 012) and store publication (ADR 013).
+- `generation_archive.py`/`generation_stage.py`/`generation_native.py`
+  and the `store_*`/`generation_store.py` modules: inert archive IO,
+  native pin checks (ADR 012) and store publication (ADR 013).
 - `host.py`, `session_io.py`, `preflight.py`, `lifecycle.py`:
   bounded host calls, session state, input/host gates and session
-  orchestration (ADR 014); generation records retain renderer
-  versions (ADR 016); `plan.py`/`verify.py`: build argv + proof.
+  orchestration (ADR 014); records retain renderer versions
+  (ADR 016); `plan.py`/`verify.py`: build argv + proof.
 - `artifact_manifest.py`, `elf_reader.py`, `artifacts.py`: pins and
   static ELF analysis; `localai_schema.py`/`localai_config.py`: typed
-  LocalAI adapter (ADR 017).
+  LocalAI adapter (ADR 017); `cache_*.py`: Valkey adapter (ADR 018).
 - `stage.py`/`stage_snapshot.py`/`build_sandbox.py`/`startup.py`:
-  orchestration, snapshots, isolation/bounds, smoke.
-- `tests/test_*.py`: fixtures/mocks only; no live-fleet tests.
+  orchestration, snapshots, bounds, smoke; tests use fixtures.
 
-Start with a failing test, then a small helper; see AGENTS.md gates.
+Start with a failing test; see AGENTS.md gates.

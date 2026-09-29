@@ -174,7 +174,7 @@ def check_inputs(bundle, store_root, runtime, env):
                 f"native verification failed: {native.get('service')}"
             )
     for service in bundle["services"]:
-        if service["component"] not in ("bifrost", "localai"):
+        if service["component"] not in ("bifrost", "localai", "valkey"):
             continue
         record = next(
             r for r in bundle["resolved_setup"]["services"] if r["id"] == service["id"]

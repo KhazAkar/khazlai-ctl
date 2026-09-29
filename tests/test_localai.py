@@ -490,8 +490,12 @@ class LocalaiRendererVersionTests(unittest.TestCase):
             hashlib.sha256(unit.encode()).hexdigest(),
             LEGACY_UTILITY_V1["definition_sha256"],
         )
-        # v2 changes only the utility revision
-        v2 = generation.generate_stack(utility_profile(), "/srv/store")
+        # localai v2 changes only the utility revision (same bifrost map)
+        v2 = generation.generate_stack(
+            utility_profile(),
+            "/srv/store",
+            renderer_versions={**legacy_map, "localai": 2},
+        )
         self.assertNotEqual(utility["revision"], service_of(v2, "utility")["revision"])
         for sid in ("worker", "image-service", "gateway"):
             self.assertEqual(
@@ -549,7 +553,17 @@ class LocalaiRendererVersionTests(unittest.TestCase):
                 "localai": 2,
             },
         )
-        v3 = generation.generate_stack(utility_profile(), "/srv/store")
+        v3 = generation.generate_stack(
+            utility_profile(),
+            "/srv/store",
+            renderer_versions={
+                "generation": 1,
+                "bifrost": 3,
+                "llama_cpp": 1,
+                "stable_diffusion_cpp": 1,
+                "localai": 3,
+            },
+        )
         self.assertEqual(v3["renderer_versions"]["localai"], 3)
         self.assertNotEqual(
             service_of(v2, "utility")["revision"],

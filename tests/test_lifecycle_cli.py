@@ -263,6 +263,17 @@ class LifecycleCliTests(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("outside requested scope: gateway", out)
 
+    def test_cache_status_requires_name(self):
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            cli.main(["cache-status", "--json"])
+
+    def test_cache_status_no_session(self):
+        rc, out, _ = run(["cache-status", "--name", "example", "--json"])
+        self.assertEqual(rc, 1)
+        report = json.loads(out)
+        self.assertEqual(report["operation"], "cache_status")
+        self.assertEqual(report["status"], "failed")
+
 
 if __name__ == "__main__":
     unittest.main()

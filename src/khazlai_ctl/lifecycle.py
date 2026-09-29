@@ -99,7 +99,7 @@ def _observed_report(state, report):
                 report["recovery_required"] = True
 
 
-CONTAINER_COMPONENTS = ("bifrost", "localai")
+CONTAINER_COMPONENTS = ("bifrost", "localai", "valkey")
 
 
 def _container_ids(bundle):
@@ -121,13 +121,13 @@ def _supported_stack(bundle):
         or target["container_runtime"] != "podman"
         or target["service_scope"] != "user"
         or bundle["resolved_setup"]["mode"] != "standalone"
-        or set(counts) - {"localai"} != set(TRIO)
+        or set(counts) - {"localai", "valkey"} != set(TRIO)
         or any(counts.get(component) != 1 for component in TRIO)
         or len({s["id"] for s in services}) != len(services)
     ):
         _fail(
             "session lifecycle supports the standalone trio plus "
-            "localai utility services only"
+            "optional LocalAI and Valkey services only"
         )
 
 

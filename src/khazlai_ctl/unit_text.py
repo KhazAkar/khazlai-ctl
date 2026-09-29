@@ -118,6 +118,64 @@ def bifrost_container(
     return "\n".join(lines) + "\n"
 
 
+def valkey_container(
+    stack,
+    node_id,
+    dependencies,
+    image,
+    listen,
+    settings,
+    config_path,
+):
+    """Fixed Valkey cache unit; returns (unit text, in-container argv).
+
+    The clean-env entrypoint deliberately bypasses the image's
+    automatic module-loading script; only the pinned search module is
+    loaded via valkey.conf. Ephemeral storage: /data is a bounded
+    tmpfs, no host volume or adoption.
+    """
+    argv = [
+        "-i",
+        "PATH=/usr/local/bin:/usr/bin:/bin",
+        "valkey-server",
+        "/etc/khazlai/valkey.conf",
+    ]
+    lines = _unit_header(stack, node_id, dependencies)
+    lines += ["StartLimitIntervalSec=60", "StartLimitBurst=3"]
+    lines += [
+        "",
+        "[Container]",
+        f"Image={image}",
+        f"ContainerName=khazlai-{stack}.{node_id}",
+        "Network=host",
+        "Pull=never",
+        "ReadOnly=true",
+        "ReadOnlyTmpfs=false",
+        "NoNewPrivileges=true",
+        "UserNS=keep-id",
+        "User=%U",
+        "Group=%G",
+        "WorkingDir=/data",
+        "PodmanArgs=--image-volume=ignore",
+        "PodmanArgs=--replace=false",
+        "GlobalArgs=--remote=false",
+        f"PodmanArgs=--memory={settings['memory_max_mib']}m",
+        f"PodmanArgs=--memory-swap={settings['memory_max_mib']}m",
+        "Entrypoint=/usr/bin/env",
+        "Exec=" + " ".join(quote_unit_arg(arg) for arg in argv),
+        'Mount="type=bind,source='
+        + config_path
+        + ',destination=/etc/khazlai/valkey.conf,readonly,relabel=shared"',
+        f"Tmpfs=/data:rw,nodev,nosuid,noexec,size={settings['scratch_size_mib']}m,mode=0700,uid=%U,gid=%G",
+        "",
+        "[Service]",
+        "UnsetEnvironment=CONTAINER_HOST CONTAINER_CONNECTION",
+        "Restart=on-failure",
+        "RestartSec=5s",
+    ]
+    return "\n".join(lines) + "\n", argv
+
+
 def stack_target(stack, unit_names):
     names = " ".join(sorted(unit_names))
     return (

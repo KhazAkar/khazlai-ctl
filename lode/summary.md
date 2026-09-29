@@ -106,24 +106,24 @@ stack on Linux hosts. Migration and generalization are incomplete.
   possible, including image generation.
 
 The build profile covers llama.cpp HIP only. The default trio has
-configuration generation, readiness checks and session lifecycle;
+configuration generation, readiness checks and session lifecycle.
 LocalAI utilities passed a bounded five-API rehearsal with scoped
 switch/rollback (ADR 017); speech Content-Type compatibility and
-wider qualification remain. ROCm provisioning and cache/admission
-remain incomplete. Further candidates need inventory from the source
-(<https://gitlab.com/r3xxar/fw16-ai-inference>, aka `local-llm-setup`).
+wider qualification remain. ROCm provisioning and admission remain
+incomplete; an ephemeral Valkey response-cache adapter is
+fixture-covered (ADR 018); further candidates come from
+`local-llm-setup`.
 
 ## Migration readiness (delivery goal)
 
 The goal is readiness to begin moving the current fleet from
 `fw16-ai-inference` to ctl, not merely build and verification
 commands. This goal is NOT met yet. Publishing checkpoints does not
-authorize the production cutover.
+authorize production cutover.
 
 The first acceptance target is the current Fedora deployment.
-Ubuntu, Docker, podman-static, full LocalAI mode and the future
-LiteLLM remain optional targets; unsupported adapters stay blocked
-and do not gate this fleet unless selected.
+Ubuntu, Docker, podman-static, full LocalAI mode and LiteLLM are
+optional targets; unsupported adapters stay blocked.
 
 Implemented foundation: pinned-source and static-artifact gates,
 isolated staging/build, bounded startup checks, lightweight CLI.

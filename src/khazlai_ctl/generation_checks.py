@@ -25,7 +25,12 @@ def unsupported_blockers(normalized, store_root):
         if record["admission"]["required"]:
             blockers.append(f"admission guard not implemented: {service_id}")
         if record["component"] == "valkey":
-            blockers.append(f"component not supported by generation: {service_id}")
+            if not record["settings"]:
+                blockers.append("incomplete valkey settings: " + service_id)
+            if record["environment_files"]:
+                blockers.append(
+                    "environment files unsupported for valkey: " + service_id
+                )
         if record["component"] == "localai":
             if not record["settings"]:
                 blockers.append("incomplete localai settings: " + service_id)

@@ -41,7 +41,7 @@ def unit_files(bundle):
     for service in bundle["services"]:
         filename = service["definition"].rsplit("/", 1)[-1]
         files[filename] = content[service["definition"]]
-        if service["component"] in ("bifrost", "localai"):
+        if service["component"] in ("bifrost", "localai", "valkey"):
             files[service["unit"] + ".safety.conf"] = service["service_override"]
     target = f"khazlai-{bundle['name']}.target"
     target_path = next(
@@ -503,7 +503,7 @@ def session_link_paths(runtime, name, bundle):
     target_name = f"khazlai-{name}.target"
     for service in bundle["services"]:
         filename = service["definition"].rsplit("/", 1)[-1]
-        if service["component"] in ("bifrost", "localai"):
+        if service["component"] in ("bifrost", "localai", "valkey"):
             links[f"{containers_dir}/{filename}"] = filename
             links[f"{systemd_dir}/{service['unit']}.d/zz-khazlai.conf"] = (
                 service["unit"] + ".safety.conf"

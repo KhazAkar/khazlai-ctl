@@ -2,6 +2,7 @@ import hashlib
 import json
 from copy import deepcopy
 
+from . import cache_config
 from .backend_config import (
     bifrost_config_document,
     bifrost_providers,
@@ -29,14 +30,16 @@ from .unit_text import (
     localai_container,
     native_unit,
     stack_target,
+    valkey_container,
 )
 
 RENDERER_VERSIONS = {
     "generation": 1,
     "llama_cpp": 1,
     "stable_diffusion_cpp": 1,
-    "bifrost": 3,
+    "bifrost": 4,
     "localai": 3,
+    "valkey": 1,
 }
 LEGACY_RENDERER_VERSIONS = {
     "generation": 1,
@@ -48,8 +51,9 @@ _SUPPORTED_RENDERER_VERSIONS = {
     "generation": {1},
     "llama_cpp": {1},
     "stable_diffusion_cpp": {1},
-    "bifrost": {2, 3},
+    "bifrost": {2, 3, 4},
     "localai": {1, 2, 3},
+    "valkey": {1},
 }
 
 
@@ -161,6 +165,8 @@ def _service_bundle(
     models_by_id,
     *,
     renderer_version,
+    cache_contract=None,
+    cache_fields=None,
 ):
     component = record["component"]
     if component == "bifrost":
@@ -168,7 +174,9 @@ def _service_bundle(
             "generated_config": bifrost_providers(plan_routes, models_by_id),
             "session_service_override": BIFROST_SERVICE_OVERRIDE,
         }
-    elif component == "localai":
+        if cache_fields is not None:
+            extra["cache_fields"] = cache_fields
+    elif component in ("localai", "valkey"):
         extra = {"session_service_override": BIFROST_SERVICE_OVERRIDE}
     else:
         extra = {}
@@ -240,10 +248,30 @@ def _service_bundle(
             legacy_webui_flag=renderer_version == 1,
             use_host_user=renderer_version >= 2,
         )
+    elif component == "valkey":
+        config_path = root + "/valkey.conf"
+        files.append((config_path, cache_config.valkey_config_document(record)))
+        unit_text, argv = valkey_container(
+            name,
+            record["id"],
+            deps,
+            record["payload"]["image"],
+            record["listen"],
+            record["settings"],
+            config_path,
+        )
     else:
         argv = []
         config_path = root + "/config.json"
-        files.append((config_path, bifrost_config_document(extra["generated_config"])))
+        files.append(
+            (
+                config_path,
+                bifrost_config_document(
+                    extra["generated_config"],
+                    cache_fields=extra.get("cache_fields"),
+                ),
+            )
+        )
         unit_text = bifrost_container(
             name,
             record["id"],
@@ -266,8 +294,10 @@ def _service_bundle(
         "config": config_path,
         "argv": argv,
     }
-    if component in ("bifrost", "localai"):
+    if component in ("bifrost", "localai", "valkey"):
         entry["service_override"] = BIFROST_SERVICE_OVERRIDE
+    if component == "bifrost" and cache_contract is not None:
+        entry["cache_contract"] = cache_contract
     return entry, files
 
 
@@ -389,6 +419,21 @@ def generate_stack(setup: dict, store_root: str, *, renderer_versions=None) -> d
         {record["component"] for record in normalized["services"]},
         renderer_versions,
     )
+    gateway_record = next(
+        r for r in normalized["services"] if r["component"] == "bifrost"
+    )
+    if selected["bifrost"] < 4 and "response_cache" in gateway_record["settings"]:
+        return _blocked_report(
+            name, store_root, ["cache policy requires bifrost renderer 4"]
+        )
+    resolved_setup = _resolved_setup(normalized)
+    contract = None
+    cache_fields = None
+    if selected["bifrost"] >= 4:
+        contract = cache_config.cache_contract(resolved_setup, store_root, selected)
+        cache_fields = cache_config.bifrost_cache_fields(
+            contract, resolved_setup["services"], normalized["models_by_id"]
+        )
     devices_by_id = normalized["devices_by_id"]
     service_entries = []
     files = []
@@ -406,6 +451,8 @@ def generate_stack(setup: dict, store_root: str, *, renderer_versions=None) -> d
             plan["routes"],
             normalized["models_by_id"],
             renderer_version=selected[record["component"]],
+            cache_contract=contract,
+            cache_fields=cache_fields,
         )
         service_entries.append(entry)
         files.extend(unit_files)
@@ -428,7 +475,6 @@ def generate_stack(setup: dict, store_root: str, *, renderer_versions=None) -> d
     )
     target_path = f"{store_root}/stacks/{name}/{generation_id}/khazlai-{name}.target"
     files.append((target_path, target_text))
-    resolved_setup = _resolved_setup(normalized)
     resolved_profile = _resolved_profile(resolved_setup, service_entries)
     return {
         **deepcopy(_BASE_KEYS),

@@ -129,17 +129,13 @@ def bifrost_providers(plan_routes, models_by_id):
     return rendered
 
 
-def bifrost_config_document(providers):
-    return (
-        json.dumps(
-            {
-                "client": {"enable_logging": False},
-                "config_store": {"enabled": False},
-                "logs_store": {"enabled": False},
-                "providers": providers,
-            },
-            sort_keys=True,
-            indent=2,
-        )
-        + "\n"
-    )
+def bifrost_config_document(providers, *, cache_fields=None):
+    document = {
+        "client": {"enable_logging": False},
+        "config_store": {"enabled": False},
+        "logs_store": {"enabled": False},
+        "providers": providers,
+    }
+    if cache_fields is not None:
+        document.update(cache_fields)
+    return json.dumps(document, sort_keys=True, indent=2) + "\n"

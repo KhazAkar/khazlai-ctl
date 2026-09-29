@@ -71,6 +71,10 @@
   local image-ID adoption; bounded five-API rehearsal passed
 - `migration-plan.md` -- dependency-ordered migration readiness plan
   (renderer retention through full-fleet rehearsal)
+- `decisions/018-response-cache.md` -- disposable Valkey cache and
+  explicit Bifrost response-cache policy: ephemeral-only storage,
+  generated valkey.conf/unit, namespace identity, fixture-covered
+  read-only cache-status observation
 
 ## Not in this repo
 

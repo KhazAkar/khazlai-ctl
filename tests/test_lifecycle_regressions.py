@@ -782,7 +782,7 @@ class RendererVersionRetentionTests(unittest.TestCase):
         self.assertEqual(record["schema_version"], 2)
         self.assertEqual(
             record["renderer_versions"],
-            {"bifrost": 3, "generation": 1, "llama_cpp": 1, "stable_diffusion_cpp": 1},
+            {"bifrost": 4, "generation": 1, "llama_cpp": 1, "stable_diffusion_cpp": 1},
         )
 
         self.manager.commands.clear()

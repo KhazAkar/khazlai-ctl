@@ -554,6 +554,12 @@ def _status(args) -> int:
     return _lifecycle_args(args, lambda: lifecycle.stack_status(args.name))
 
 
+def _cache_status(args) -> int:
+    from . import cache_observation
+
+    return _lifecycle_args(args, lambda: cache_observation.observe_cache(args.name))
+
+
 def _logs(args) -> int:
     from . import lifecycle
 
@@ -792,6 +798,10 @@ def main(argv=None) -> int:
     st.add_argument("--name", required=True)
     st.add_argument("--json", action="store_true")
     st.set_defaults(func=_status)
+    cs = sub.add_parser("cache-status")
+    cs.add_argument("--name", required=True)
+    cs.add_argument("--json", action="store_true")
+    cs.set_defaults(func=_cache_status)
     lg = sub.add_parser("logs")
     lg.add_argument("--name", required=True)
     lg.add_argument("--service", required=True)
