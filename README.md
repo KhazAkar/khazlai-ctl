@@ -1,7 +1,7 @@
 # khazlai-ctl
 
 A small control tool for planning, verifying and building a local
-AI stack on Linux. Home: [gitlab.com/khazlabz/khazlai-ctl](https://gitlab.com/khazlabz/khazlai-ctl) - Apache-2.0.
+AI stack on Linux. Home: [gitlab.com/khazlabz/khazlai-ctl](https://gitlab.com/khazlabz/khazlai-ctl) - GPL-3.0-or-later.
 
 **Not yet a migration-ready installer.** The current target is a
 Fedora host with packaged Podman and user-scope systemd services
@@ -247,3 +247,13 @@ Read order:
 - `stage.py`/`stage_snapshot.py`/`build_sandbox.py`/`startup.py`:
   orchestration, snapshots, bounds, smoke; tests use fixtures.
   Start with a failing test; see AGENTS.md gates.
+
+## License
+
+Unless otherwise noted, the original material in this repository is licensed
+under the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version (SPDX: `GPL-3.0-or-later`).
+See [LICENSE](LICENSE) for the full license text.
+
+Third-party material retains its own copyright notices and license terms.

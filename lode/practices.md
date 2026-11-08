@@ -37,3 +37,9 @@
   measured, not assumed.
 - Keep docs ASCII-only and under 250 lines; update `lode-map.md`
   whenever a decision is added.
+
+## Licensing
+
+- Original project material: `GPL-3.0-or-later`; see `../LICENSE`.
+- Preserve third-party notices and license terms.
+- Attribution/compliance guidance and commercial support: `../AGENTS.md`.
